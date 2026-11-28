@@ -1,0 +1,115 @@
+# CCTV Monitor (aman) - login + pengaturan
+
+Satu server kecil yang menjadi satu-satunya pintu masuk ke kamera:
+
+- **Login** dengan peran *admin* (lihat kamera + ubah pengaturan) dan *viewer* (hanya lihat).
+- go2rtc dijalankan oleh server ini dan **hanya mendengarkan di 127.0.0.1**, jadi tidak bisa diakses langsung dari jaringan.
+- Video diteruskan hanya untuk pengguna yang sudah login; jalur go2rtc lain (config, restart, daftar stream beserta password NVR) **tidak** diteruskan.
+- Pengaturan NVR, nama kamera, pengguna, dan log ada di halaman **Pengaturan** (khusus admin). Tidak ada file YAML/JSON yang perlu diedit.
+- **Banyak NVR** (sampai 16): tambah/hapus NVR di Pengaturan, masing-masing dengan merek, IP, port, akun, jumlah channel, dan nama kamera sendiri. Di halaman kamera muncul pilihan NVR (atau "Semua NVR"); pilihan diingat per browser.
+
+## Kebutuhan
+1. **Node.js** versi LTS (https://nodejs.org) - tanpa paket tambahan.
+2. **go2rtc.exe** (https://github.com/AlexxIT/go2rtc/releases, `go2rtc_win64.zip`) - letakkan di folder ini, di samping `server.js`.
+
+## Menjalankan
+1. Hentikan go2rtc lama yang masih berjalan (Task Manager), dan jangan jalankan manual lagi.
+2. Klik dua kali `start.bat`. Izinkan di Windows Firewall bila ditanya (jaringan privat).
+3. Di **komputer server**, buka `http://localhost:8080/setup` dan buat akun admin pertama.
+   (Halaman ini sengaja hanya bisa dibuka dari komputer server itu sendiri.)
+4. Masuk, klik **Pengaturan**, isi IP, port, user, password NVR, jumlah channel, lalu **Tes koneksi** dan **Simpan & terapkan**. Untuk NVR tambahan klik **+ Tambah NVR**.
+5. Dari komputer lain di jaringan: `http://IP-KOMPUTER-SERVER:8080/`.
+
+Port 8080 dipilih agar tidak bentrok dengan Apache/XAMPP di port 80. Port bisa diganti lewat variabel lingkungan `PORT` atau `server.port` di `data/settings.json`.
+
+## Yang dilakukan "Tes koneksi"
+Menghubungi NVR dan mengirim perintah RTSP sederhana, lalu menjelaskan hasilnya: berhasil, ditolak (port salah/port-forward), timeout (IP/jaringan), atau diputus tanpa jawaban (biasanya daftar IP yang diizinkan di NVR).
+
+## Keamanan - baca ini
+- Tanpa HTTPS, password login terkirim polos di jaringan. Aman untuk jaringan lokal tepercaya. **Untuk akses dari internet gunakan VPN (Tailscale/WireGuard)**, jangan membuka port 8080 langsung ke internet.
+- Jika ingin HTTPS, letakkan `cert.pem` dan `key.pem` di folder `data/`; server otomatis memakai HTTPS (cookie jadi `Secure`). Contoh sertifikat sendiri:
+  `openssl req -x509 -newkey rsa:2048 -nodes -keyout data/key.pem -out data/cert.pem -days 825 -subj "/CN=cctv"`
+- Login dikunci 5 menit setelah 5 kali salah dari alamat yang sama. Password disimpan sebagai hash (scrypt). Sesi habis setelah 12 jam tidak aktif.
+- Folder `data/` berisi password NVR (di `settings.json` dan `go2rtc.json`) dan hash pengguna. Jangan dibagikan.
+- WebRTC mengirim video langsung lewat port 8555 (jaringan lokal). Jika diblokir firewall, halaman otomatis memakai MSE/HLS yang lewat port 8080.
+- Lupa password admin: hentikan server, hapus `data/users.json`, jalankan lagi, lalu buat admin baru lewat `/setup` di komputer server.
+
+## Di Proxmox LXC / Debian / Ubuntu (tanpa Windows)
+1. Buat container Debian 12 (1 core, 512 MB RAM, disk 4 GB, unprivileged cukup), IP tetap, satu jaringan/VLAN yang bisa menjangkau NVR.
+2. Kirim `cctv-secure.zip` ke container dan jalankan sebagai root:
+   ```
+   apt update && apt install -y unzip
+   unzip cctv-secure.zip && bash cctv-secure/install-lxc.sh
+   ```
+   Skrip memasang Node.js (jika belum ada, versi 18+), mengunduh go2rtc sesuai arsitektur, membuat user sistem `cctv`, menanyakan username/password admin, lalu memasang dan menjalankan layanan `cctv` di `/opt/cctv`.
+3. Buka `http://IP-CONTAINER:8080/`, masuk, lalu isi data NVR di **Pengaturan**.
+- Log: `journalctl -u cctv -f`. Mulai ulang: `systemctl restart cctv`.
+- Memperbarui program: ekstrak zip yang baru dan jalankan `install-lxc.sh` lagi; folder `data/` (akun dan pengaturan) tidak berubah.
+- Lupa password admin: `printf 'admin\nPASSWORD_BARU\n' | (cd /opt/cctv && runuser -u cctv -- node server.js --create-admin)`
+- Jika Proxmox Firewall aktif, izinkan TCP 8080 dan 8555 ke container.
+
+## Nama kamera dari NVR
+Di Pengaturan, tiap NVR punya tombol **Ambil nama kamera dari NVR**. Nama channel dibaca lewat antarmuka web NVR (Dahua: `configManager.cgi`, Hikvision: ISAPI) memakai user/password NVR yang sama.
+- Isi **Port web NVR** (bukan port RTSP; bawaan 80). Akun harus punya izin membaca konfigurasi.
+- Nama masuk ke kolom "Nama kamera" dan masih bisa diedit; klik **Simpan & terapkan** untuk menyimpan. Tombol ini hanya mengisi nama, tidak mengubah kamera lain.
+- Hanya HTTP biasa dan login Digest/Basic yang didukung (bukan HTTPS dengan sertifikat sendiri).
+
+## Zero channel (tampilan bawaan)
+Zero channel = gambar gabungan semua kamera yang disusun NVR sendiri (channel tambahan di NVR), jadi satu layar cukup untuk memantau semuanya dengan satu stream saja. Tombol **Zero channel** muncul paling kiri di halaman kamera dan menjadi tampilan bawaan. Memilih 1x1 sampai 6x6 mengganti ke tampilan per kamera, dan pilihan itu diingat di browser tersebut.
+- Satu NVR = 1 layar penuh. Bila "Semua NVR" dipilih dan ada beberapa NVR, tiap NVR mendapat satu kotak; pilih NVR tertentu di daftar untuk 1 layar.
+- Pengaturan per NVR: kotak centang **Zero channel** (aktif bawaan, hanya Dahua) dan **Nomor channel Zero**. Dikosongkan = otomatis jumlah channel + 1 (NVR 64 channel memakai channel 65); isi angka bila NVR Anda memakai nomor lain (0 untuk model yang menamainya channel 0).
+- Fitur Zero-Channel harus aktif di NVR (di menu pengaturan encode NVR) dan tidak semua model mendukung. Bila tidak aktif, layar tampil hitam; matikan kotak centang di Pengaturan agar tampilan bawaan kembali ke per kamera.
+- Alamat stream: `rtsp://.../cam/realmonitor?channel=<nomor zero>&subtype=0` (utama, dipakai saat 1-2 layar) dan `subtype=1` (sub, saat banyak NVR).
+
+## Pemantauan NVR (menu "Pemantauan" dan "Laporan uptime")
+Server menanyai tiap NVR (Dahua, lewat HTTP API + login Digest) setiap interval (bawaan 15 menit, bisa 5-60 di Pengaturan) dan mencatat hasilnya di `data/monitor/YYYY-MM.jsonl` (disimpan 400 hari).
+- **Rekaman**: garis waktu per kamera per hari. Hijau = merekam, kuning = terhubung tetapi NVR tidak merekam, merah = kamera offline, merah tua = NVR tidak terjangkau, abu = belum ada data / tidak dipantau. Kisi 5 menit; tiap pengecekan mengisi sepanjang intervalnya, jadi mengganti interval tidak merusak riwayat.
+- **Kesehatan NVR & HDD**: model, no. seri, selisih jam NVR (peringatan > 2 menit, kritis > 15 menit), status tiap disk, suhu (peringatan >= 50 C, kritis >= 60 C), kapasitas terpakai, penilaian kesehatan ringkas dari NVR bila ada, total waktu menyala.
+- **Laporan uptime**: per bulan, per NVR atau semua, siap cetak A4 (tombol Cetak / Simpan PDF).
+- Per NVR di Pengaturan: **Pantau NVR ini**, **Mode rekaman** (24 jam, atau hanya gerakan: "terhubung" dianggap normal), dan **Channel tidak dipantau** (mis. `5,7-9`).
+- Semua pengguna boleh melihat; hanya admin yang boleh "Periksa sekarang".
+
+Arti angka: *Online* = kamera terhubung ke NVR. *Merekam* = NVR melaporkan kamera sedang merekam. Bila NVR tidak terjangkau, kamera dihitung tidak merekam tetapi tidak dihitung offline. Gangguan yang lebih pendek dari interval bisa terlewat; durasi adalah perkiraan. Jika server ini mati, periode itu tampil "belum ada data" dan masuk ke angka Kelengkapan data, bukan dianggap gangguan.
+
+Batasan: beban CPU dan data SMART lengkap tidak tersedia lewat API Dahua yang dipakai. Yang ditampilkan adalah status disk, suhu, dan penilaian ringkas. Fitur ini ditulis berdasarkan dokumentasi HTTP API Dahua dan diuji dengan NVR tiruan; firmware tertentu bisa menjawab berbeda (ada cadangan untuk firmware lama). Akun NVR yang dipakai cukup akun baca saja.
+
+**Hari rekaman per channel** (Pemantauan → tab *Hari rekaman*, dan bagian di Laporan uptime): untuk tiap channel ditampilkan rekaman tertua yang masih ada di NVR, rentang hari tersimpan, jumlah hari yang ada rekamannya, celah (hari tanpa rekaman di antara rekaman tertua dan hari ini), dan tampilan 4 bulan terakhir (satu baris per bulan, kolom tanggal 1-31). Di laporan bulanan ada kolom "Hari ada rekaman bulan ini".
+- Dibaca dari daftar file rekaman NVR (`mediaFileFind`). Pembacaan pertama membaca 90 hari terakhir (bisa beberapa menit untuk NVR besar; hari yang lebih lama dari 90 hari tidak dibaca dan tampil abu-abu, kecuali sudah tercatat sebelumnya). Rekaman tertua tetap dicari sampai 400 hari; setelahnya otomatis tiap pukul 03.30 dan hanya memeriksa hari ini dan kemarin. Admin bisa menekan "Perbarui sekarang".
+- "Hari ada rekaman" = ada minimal satu file rekaman pada hari itu (tanggal menurut jam NVR), bukan berarti 24 jam penuh. Ukuran 24 jam ada di "Ketersediaan rekaman".
+- Hari yang pernah tercatat ada rekaman tetap dihitung walau rekamannya kemudian tertimpa. Bulan yang belum pernah dipantau dan sudah tertimpa tampil "belum tercatat".
+- Bila sebagian pembacaan gagal (NVR sibuk, waktu habis), hari itu ditandai "belum terbaca" (kotak abu-abu) dan dicoba lagi otomatis tiap 10 menit; pesan galat pertama ditampilkan di bawah nama NVR. Kotak abu-abu bukan berarti tidak ada rekaman.
+- Data disimpan di `data/monitor/recdays.json`.
+
+## Jaringan, PoE, topologi (SNMP) dan alert Telegram
+**Switch (Pengaturan → Switch (SNMP))**: isi alamat IP, port UDP (161) dan *community* SNMP v2c (hanya baca) tiap switch, klik **Tes & baca port**, lalu petakan port ke kamera/NVR/switch lain. Di switch, SNMP harus aktif dan mengizinkan alamat server ini. Tidak perlu memasang paket tambahan (klien SNMP sudah ada di dalam aplikasi). SNMP v3 belum didukung.
+- Halaman **Jaringan** (semua pengguna): *Topologi* (NVR - switch - kamera, warna mengikuti status NVR, garis putus-putus = link putus, biru tebal = PoE memberi daya), *Switch & PoE* (status port, kecepatan, status PoE, kelas, anggaran daya, perangkat terdeteksi lewat LLDP atau tabel MAC), dan *Kejadian* (riwayat port putus/tersambung).
+- Dibaca lewat MIB standar: IF-MIB, POWER-ETHERNET-MIB (RFC 3621), LLDP-MIB, BRIDGE/Q-BRIDGE-MIB. Daya per port **tidak** ada di MIB standar, jadi yang tampil adalah status deteksi PoE, kelas, dan total anggaran daya. Switch tertentu perlu MIB merek sendiri untuk itu (belum dibuat).
+- Indeks PoE (grup.port) dipetakan ke port fisik menurut urutan. Jika status PoE tampak bergeser satu port, ubah **Geseran indeks PoE** pada switch tersebut.
+- Pemetaan port ke kamera dibuat manual. Alamat MAC kamera tampak di tabel port untuk membantu mencocokkan.
+
+**Alert Telegram (Pengaturan → Alert Telegram)**: buat bot lewat @BotFather, tempel token, klik *Cari Chat ID*, *Kirim pesan tes*, lalu aktifkan. Yang dikirim: kamera offline, kamera terhubung tetapi tidak merekam, HDD bermasalah (SMART ringkas, suhu, error disk, tidak ada HDD), jam NVR melenceng > 15 menit, NVR atau switch tidak terjangkau, login NVR ditolak, port terpetakan putus, gangguan PoE, beban PoE >= 90%, error paket terus-menerus pada port terpetakan. Disertai pesan "pulih".
+- Masalah baru dikirim setelah terlihat pada N pengecekan berturut-turut (bawaan 2) agar gangguan sesaat tidak membuat alarm palsu. NVR/switch tidak terjangkau dikirim langsung.
+- Satu pesan per NVR/switch tiap siklus (dikelompokkan). Bila NVR tidak terjangkau, hanya itu yang dikirim (kamera di dalamnya tidak dibanjiri). Bisa diatur agar masalah yang belum pulih diingatkan lagi tiap 1/4/12/24 jam.
+- Bila pengiriman gagal (mis. tidak ada internet), dicoba lagi di siklus berikutnya. Data yang sudah lebih tua dari 3 interval (mis. server baru menyala) tidak dipakai.
+- Token disimpan di `data/settings.json` (izin 600) dan tidak pernah dikirim balik ke browser.
+
+## Pembaruan dari versi sebelumnya
+Timpa semua `*.js` (server, monitor, nvrhttp, network, alerts, snmpclient) dan folder `public/`, lalu mulai ulang layanan (`systemctl restart cctv`). Pengaturan lama (`data/settings.json`) otomatis dibaca sebagai "NVR 1" lengkap dengan password dan nama kameranya; akun pengguna tidak berubah.
+
+## Berkas
+```
+server.js        server (login, proxy, API pengaturan)
+monitor.js       pengecekan rekaman, kesehatan NVR/HDD, laporan
+nvrhttp.js       klien HTTP ke NVR (Digest/Basic)
+snmpclient.js    klien SNMP v1/v2c (tanpa dependensi)
+network.js       pemantauan switch: port, PoE, LLDP, topologi
+alerts.js        alert Telegram
+public/          halaman login, setup, viewer (grid 5x5), pengaturan
+start.bat        menjalankan server (Windows)
+install-lxc.sh   pemasang untuk Debian/Ubuntu/Proxmox LXC
+go2rtc.exe       (Anda letakkan sendiri)
+data/            dibuat otomatis: users.json, settings.json, go2rtc.json, monitor/, network/, alerts-state.json
+```
+Pintasan di halaman kamera: ← → ganti halaman, `F` layar penuh, `Esc` tutup perbesaran, klik dua kali kamera untuk memperbesar.
+
+Agar berjalan otomatis saat Windows menyala: Task Scheduler -> Create Task -> trigger "At startup" -> action menjalankan `start.bat`.

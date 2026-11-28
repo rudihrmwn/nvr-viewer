@@ -1,0 +1,141 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CCTV Monitor</title>
+<style>
+  :root { --bg:#000; --panel:#12151b; --line:#2a303b; --text:#e6e9ef; --muted:#8b93a1; --accent:#3b82f6; --hh:34px; }
+  * { box-sizing:border-box; } html, body { height:100%; }
+  body { margin:0; background:var(--bg); color:var(--text); overflow:hidden; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
+  header { height:var(--hh); display:flex; align-items:center; gap:8px; padding:0 8px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header h1 { font-size:13px; margin:0; font-weight:600; } header .sp { flex:1; }
+  .clock, .pginfo, .who { color:var(--muted); font-variant-numeric:tabular-nums; font-size:12px; }
+  .seg { display:flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .seg button { background:transparent; color:var(--text); border:0; padding:3px 9px; cursor:pointer; font-size:12px; } .seg button.on { background:var(--accent); }
+  .btn { background:transparent; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:3px 9px; cursor:pointer; font-size:12px; text-decoration:none; }
+  select.btn { background:var(--panel); max-width:200px; }
+  .btn:hover { border-color:var(--accent); } .btn:disabled { opacity:.35; cursor:default; }
+  #grid { height:calc(100vh - var(--hh)); display:grid; gap:1px; background:#000; grid-template-columns:repeat(var(--c,var(--n,5)),minmax(0,1fr)); grid-template-rows:repeat(var(--r,var(--n,5)),minmax(0,1fr)); }
+  .cell { position:relative; background:#000; overflow:hidden; min-width:0; min-height:0; outline:1px solid #14181f; outline-offset:-1px; }
+  .cell iframe { position:absolute; inset:0; width:100%; height:100%; border:0; display:block; background:#000; }
+  .label { position:absolute; left:3px; top:3px; background:rgba(0,0,0,.55); padding:1px 5px; border-radius:4px; font-size:11px; line-height:1.3; pointer-events:none; }
+  .zoom { position:absolute; right:3px; top:3px; background:rgba(0,0,0,.65); color:#fff; border:0; border-radius:4px; padding:2px 6px; cursor:pointer; font-size:11px; opacity:0; transition:opacity .15s; }
+  .cell:hover .zoom { opacity:1; }
+  #empty { display:none; padding:40px; text-align:center; color:var(--muted); }
+  #modal { position:fixed; inset:0; background:rgba(0,0,0,.95); display:none; flex-direction:column; z-index:10; }
+  #modal.open { display:flex; } #modal .bar { display:flex; justify-content:space-between; align-items:center; padding:8px 12px; font-size:14px; }
+  #modal iframe { flex:1; border:0; width:100%; background:#000; }
+</style></head><body>
+<header>
+  <h1>CCTV Monitor</h1>
+  <select class="btn" id="nvrSel" style="display:none" title="Pilih NVR"></select>
+  <div class="seg" id="nSeg"></div>
+  <button class="btn" id="prev" title="Halaman sebelumnya (←)">◀</button><span class="pginfo" id="pginfo"></span><button class="btn" id="next" title="Halaman berikutnya (→)">▶</button>
+  <span class="sp"></span>
+  <span class="clock" id="clock"></span>
+  <span class="who" id="who"></span>
+  <a class="btn" href="/monitor">Pemantauan</a>
+  <a class="btn" href="/network">Jaringan</a>
+  <a class="btn" id="setBtn" href="/settings" style="display:none">Pengaturan</a>
+  <button class="btn" id="fsBtn" title="Layar penuh (F)">Layar penuh</button>
+  <button class="btn" id="outBtn">Keluar</button>
+</header>
+<main id="grid"></main><div id="empty">Tidak ada kamera. Atur NVR dan jumlah channel di Pengaturan.</div>
+<div id="modal"><div class="bar"><strong id="mTitle"></strong><button class="btn" id="mClose">Tutup ✕</button></div><iframe id="mFrame" allowfullscreen></iframe></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const DEFAULT_N = 5, MODE = 'webrtc,mse,hls,mjpeg';
+const src = (s, ui = 0) => `cam.html?src=${encodeURIComponent(s)}&mode=${MODE}&ui=${ui}`; // cam.html: pemutar sendiri tanpa pesan error
+let CAMERAS = [], N = DEFAULT_N, page = 0, NVRS = [], VIEW = 'zero'; // tampilan bawaan: Zero channel 1 layar (bila ada)
+function pickCameras() {
+  const v = $('nvrSel').value;
+  CAMERAS = v === 'all' || !v
+    ? NVRS.flatMap((x) => x.cameras.map((c) => Object.assign({}, c, { name: NVRS.length > 1 ? `${x.name} · ${c.name}` : c.name })))
+    : ((NVRS.find((x) => String(x.id) === v) || { cameras: [] }).cameras);
+}
+$('nvrSel').onchange = () => { try { localStorage.setItem('nvr', $('nvrSel').value); } catch {} page = 0; pickCameras(); render(); };
+// daftar Zero channel menurut pilihan NVR
+function zeroList() {
+  const v = $('nvrSel').value, sel = v === 'all' || !v ? NVRS : NVRS.filter((x) => String(x.id) === v);
+  return sel.filter((x) => x.zero).map((x) => Object.assign({}, x.zero, { name: NVRS.length > 1 ? `${x.name} · Zero channel` : 'Zero channel' }));
+}
+const zeroOn = () => VIEW === 'zero' && zeroList().length > 0;
+const perPage = () => N * N, pages = () => Math.max(1, Math.ceil(CAMERAS.length / perPage()));
+
+async function api(url, opt) {
+  const r = await fetch(url, opt);
+  if (r.status === 401) { location.href = '/login'; throw new Error('login'); }
+  return r;
+}
+function renderZero() {
+  const Z = zeroList(), cols = Math.ceil(Math.sqrt(Z.length)), rows = Math.ceil(Z.length / cols);
+  $('grid').style.setProperty('--c', cols); $('grid').style.setProperty('--r', rows); $('grid').innerHTML = '';
+  $('empty').style.display = 'none';
+  Z.forEach((c) => {
+    const d = document.createElement('div'); d.className = 'cell';
+    const f = document.createElement('iframe'); f.src = src(Z.length <= 2 ? c.hd : c.id); f.allow = 'autoplay; fullscreen'; // 1-2 layar: pakai stream utama (resolusi penuh)
+    const l = document.createElement('span'); l.className = 'label'; l.textContent = c.name;
+    const z = document.createElement('button'); z.className = 'zoom'; z.textContent = 'Perbesar'; z.onclick = () => openModal(c);
+    d.append(f, l, z); d.ondblclick = () => openModal(c); $('grid').appendChild(d);
+  });
+  $('pginfo').textContent = ''; $('prev').disabled = true; $('next').disabled = true;
+  [...$('nSeg').children].forEach((b) => b.classList.toggle('on', b.dataset.n === 'zero'));
+}
+function render() {
+  if (zeroOn()) return renderZero();
+  $('grid').style.removeProperty('--c'); $('grid').style.removeProperty('--r');
+  page = Math.min(page, pages() - 1);
+  $('grid').style.setProperty('--n', N); $('grid').innerHTML = '';
+  $('empty').style.display = CAMERAS.length ? 'none' : 'block';
+  const start = page * perPage();
+  CAMERAS.slice(start, start + perPage()).forEach((c) => {
+    const d = document.createElement('div'); d.className = 'cell';
+    const f = document.createElement('iframe'); f.src = src(c.id); f.allow = 'autoplay; fullscreen';
+    const l = document.createElement('span'); l.className = 'label'; l.textContent = c.name;
+    const z = document.createElement('button'); z.className = 'zoom'; z.textContent = 'Perbesar'; z.onclick = () => openModal(c);
+    d.append(f, l, z); d.ondblclick = () => openModal(c); $('grid').appendChild(d);
+  });
+  const end = Math.min(start + perPage(), CAMERAS.length);
+  $('pginfo').textContent = CAMERAS.length ? `Halaman ${page + 1}/${pages()} · Kamera ${start + 1}-${end}` : '';
+  $('prev').disabled = page === 0; $('next').disabled = page >= pages() - 1;
+  [...$('nSeg').children].forEach((b) => b.classList.toggle('on', +b.dataset.n === N));
+  try { localStorage.setItem('n', N); } catch {}
+}
+function go(d) { if (zeroOn()) return; const p = page + d; if (p >= 0 && p < pages()) { page = p; render(); } }
+$('prev').onclick = () => go(-1); $('next').onclick = () => go(1);
+[1, 2, 3, 4, 5, 6].forEach((n) => {
+  const b = document.createElement('button'); b.textContent = `${n}x${n}`; b.dataset.n = n;
+  b.onclick = () => { N = n; VIEW = 'grid'; try { localStorage.setItem('view', 'grid'); } catch {} page = 0; render(); }; $('nSeg').appendChild(b);
+});
+try { N = +localStorage.getItem('n') || DEFAULT_N; VIEW = localStorage.getItem('view') === 'grid' ? 'grid' : 'zero'; } catch {}
+function addZeroButton() {
+  const b = document.createElement('button'); b.textContent = 'Zero channel'; b.dataset.n = 'zero'; b.title = 'Gambar gabungan semua kamera dari NVR (1 layar)';
+  b.onclick = () => { VIEW = 'zero'; try { localStorage.setItem('view', 'zero'); } catch {} render(); }; $('nSeg').insertBefore(b, $('nSeg').firstChild);
+}
+
+function openModal(c) { $('mTitle').textContent = c.name; $('mFrame').src = src(c.hd || c.id, 1); $('modal').classList.add('open'); }
+function closeModal() { $('modal').classList.remove('open'); $('mFrame').src = 'about:blank'; }
+$('mClose').onclick = closeModal;
+const toggleFs = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+$('fsBtn').onclick = toggleFs;
+$('outBtn').onclick = async () => { await fetch('/app/api/logout', { method: 'POST' }); location.href = '/login'; };
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeModal(); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1);
+  else if (e.key.toLowerCase() === 'f') toggleFs();
+});
+setInterval(() => ($('clock').textContent = new Date().toLocaleString('id-ID')), 1000);
+// jaga sesi tetap aktif & keluar otomatis jika sesi berakhir
+setInterval(() => api('/app/api/me').catch(() => {}), 300000);
+
+(async () => {
+  const me = await (await api('/app/api/me')).json();
+  $('who').textContent = me.user; if (me.role === 'admin') $('setBtn').style.display = '';
+  NVRS = (await (await api('/app/api/cameras')).json()).nvrs;
+  const sel = $('nvrSel');
+  if (NVRS.length > 1) {
+    sel.style.display = '';
+    sel.add(new Option('Semua NVR', 'all'));
+    NVRS.forEach((v) => sel.add(new Option(v.name, String(v.id))));
+    try { const saved = localStorage.getItem('nvr'); if (saved && [...sel.options].some((o) => o.value === saved)) sel.value = saved; } catch {}
+  }
+  if (NVRS.some((x) => x.zero)) addZeroButton();
+  pickCameras(); render();
+})();
+</script></body></html>

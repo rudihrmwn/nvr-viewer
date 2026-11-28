@@ -1,0 +1,326 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pengaturan - CCTV</title><link rel="stylesheet" href="/app/style.css">
+<style>
+  header { display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); }
+  header h1 { font-size:16px; margin:0; flex:1; } header a { color:var(--text); font-size:13px; margin-left:8px; }
+  main { max-width:880px; margin:0 auto; padding:16px; display:grid; gap:16px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; }
+  h2 { font-size:15px; margin:0 0 4px; } .hint { color:var(--muted); font-size:12px; margin:0 0 8px; }
+  .row { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+  .names { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:8px; margin-top:6px; }
+  .names label { margin:0; } .actions { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; align-items:center; }
+  table { width:100%; border-collapse:collapse; font-size:14px; } td, th { text-align:left; padding:7px 6px; border-bottom:1px solid var(--line); }
+  pre { background:#0b0e13; border:1px solid var(--line); border-radius:8px; padding:10px; max-height:260px; overflow:auto; font-size:12px; margin:8px 0 0; white-space:pre-wrap; }
+  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; background:var(--bad); margin-right:6px; } .dot.on { background:var(--ok); }
+  .nvr { border:1px solid var(--line); border-radius:10px; padding:12px; margin-top:10px; background:#12161d; }
+  .nvr-head { display:flex; gap:8px; align-items:flex-end; } .nvr-head > div { flex:1; }
+  .nvr .tm { margin-top:6px; font-size:13px; } .nvr .tm.err { color:var(--bad); } .nvr .tm.ok { color:var(--ok); }
+  .sw-map { max-height:380px; overflow:auto; border:1px solid var(--line); border-radius:8px; margin-top:8px; } .sw-map table { font-size:12px; } .sw-map select, .sw-map input { padding:4px 6px; font-size:12px; }
+  .chk { display:flex; gap:8px; align-items:center; white-space:nowrap; } .chk input { width:auto; margin:0; }
+  .msg { margin-top:8px; } details summary { cursor:pointer; font-size:13px; color:var(--muted); margin-top:12px; }
+</style></head><body>
+<header><h1>Pengaturan</h1><a href="/network">Jaringan</a><a href="/monitor">Pemantauan</a><a href="/">← Kembali ke kamera</a></header>
+<main>
+<section>
+  <h2>NVR</h2><p class="hint">Tambahkan satu atau lebih NVR. Di halaman kamera akan ada pilihan NVR. Setelah disimpan, go2rtc dimulai ulang.</p>
+  <div id="nvrs"></div>
+  <div class="row" style="margin-top:12px"><div><label>Interval pengecekan rekaman &amp; kesehatan</label>
+    <select id="mi"><option value="5">5 menit</option><option value="10">10 menit</option><option value="15">15 menit</option><option value="20">20 menit</option><option value="30">30 menit</option><option value="60">60 menit</option></select></div></div>
+  <p class="hint">Dipakai oleh halaman Pemantauan dan Laporan. Mengubah interval tidak menghapus riwayat lama.</p>
+  <div class="actions">
+    <button class="ghost" id="addNvr">+ Tambah NVR</button>
+    <button id="save">Simpan &amp; terapkan</button>
+    <span class="msg" id="cm"></span>
+  </div>
+</section>
+
+<section>
+  <h2>Switch (SNMP)</h2>
+  <p class="hint">Opsional. Dipakai untuk status port, PoE, dan topologi di halaman Jaringan. Di switch, aktifkan SNMP v2c (hanya baca) dan izinkan alamat server ini. Hanya SNMP v1/v2c yang didukung (belum v3). Pemetaan port ke kamera dibuat manual di bawah, supaya alert menyebut nama kamera yang benar.</p>
+  <div id="sws"></div>
+  <div class="actions"><button class="ghost" id="addSw">+ Tambah switch</button></div>
+</section>
+
+<section>
+  <h2>Alert Telegram</h2>
+  <p class="hint">Pesan dikirim saat ada kamera offline atau tidak merekam, HDD bermasalah, NVR/switch tidak terjangkau, port atau PoE bermasalah, dan saat masalah itu pulih. Server ini perlu akses internet ke api.telegram.org.</p>
+  <details><summary>Cara membuat bot (sekali saja)</summary>
+    <ol class="hint" style="line-height:1.6"><li>Di Telegram, buka <b>@BotFather</b>, kirim <code>/newbot</code>, ikuti langkahnya, lalu salin <b>token</b> yang diberikan.</li>
+    <li>Buka bot baru Anda dan kirim pesan apa saja (atau tambahkan bot ke grup lalu kirim pesan di grup).</li>
+    <li>Tempel token di bawah, klik <b>Cari Chat ID</b>, pilih chat yang muncul, lalu klik <b>Kirim pesan tes</b>.</li></ol></details>
+  <label class="chk" style="margin-top:10px"><input type="checkbox" id="tgOn"> Aktifkan alert Telegram</label>
+  <div class="row" style="margin-top:10px">
+    <div><label>Token bot</label><input id="tgToken" type="password" autocomplete="new-password" placeholder="123456789:AA..."></div>
+    <div><label>Chat ID</label><input id="tgChat" autocomplete="off" placeholder="mis. 123456789 atau -100123..."></div>
+    <div><label>Konfirmasi sebelum kirim</label><select id="tgConf"><option value="1">1 kali pengecekan</option><option value="2">2 kali berturut-turut</option><option value="3">3 kali berturut-turut</option></select></div>
+    <div><label>Ingatkan lagi bila belum pulih</label><select id="tgRep"><option value="0">Tidak</option><option value="60">tiap 1 jam</option><option value="240">tiap 4 jam</option><option value="720">tiap 12 jam</option><option value="1440">tiap 24 jam</option></select></div>
+  </div>
+  <label class="chk" style="margin-top:8px"><input type="checkbox" id="tgRec" checked> Kirim juga pesan "pulih"</label>
+  <div class="actions"><button class="ghost" id="tgFind">Cari Chat ID</button><button class="ghost" id="tgTest">Kirim pesan tes</button><span class="msg" id="tgm"></span></div>
+  <div id="tgChats" class="actions"></div>
+  <p class="hint" style="margin-top:10px">Konfirmasi 2 kali berarti masalah harus terlihat di dua pengecekan berturut-turut (bawaan 15 menit) sebelum dikirim, sehingga gangguan sesaat tidak membuat alarm palsu. NVR atau switch yang tidak terjangkau dikirim langsung.</p>
+  <div class="actions"><button id="saveNet">Simpan switch &amp; Telegram</button><span class="msg" id="nm"></span></div>
+</section>
+
+<section>
+  <h2>Pengguna</h2><p class="hint">Admin bisa melihat kamera dan mengubah pengaturan. Viewer hanya melihat kamera.</p>
+  <table><thead><tr><th>Username</th><th>Peran</th><th></th></tr></thead><tbody id="ulist"></tbody></table>
+  <div class="row" style="margin-top:8px">
+    <div><label>Username</label><input id="nu" autocomplete="off"></div>
+    <div><label>Peran</label><select id="nr"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></div>
+    <div><label>Password (min. 8 karakter)</label><input id="np" type="password" autocomplete="new-password"></div>
+  </div>
+  <div class="actions"><button id="addU">Simpan pengguna</button><span class="hint" style="margin:0">Username yang sudah ada = ganti password/peran.</span><span class="msg" id="um"></span></div>
+</section>
+
+<section>
+  <h2>Ganti password saya</h2>
+  <div class="row"><div><label>Password lama</label><input id="po" type="password" autocomplete="current-password"></div>
+  <div><label>Password baru</label><input id="pn" type="password" autocomplete="new-password"></div></div>
+  <div class="actions"><button id="chg">Ganti password</button><span class="msg" id="pm"></span></div>
+</section>
+
+<section>
+  <h2><span class="dot" id="dot"></span>Status go2rtc &amp; log</h2><p class="hint">Dimuat ulang otomatis. Password disamarkan.</p>
+  <button class="ghost" id="rs">Mulai ulang go2rtc</button>
+  <pre id="log">Memuat...</pre>
+</section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const J = { 'Content-Type': 'application/json' };
+async function api(url, body) {
+  const r = await fetch(url, body === undefined ? {} : { method: 'POST', headers: J, body: JSON.stringify(body) });
+  if (r.status === 401) { location.href = '/login'; throw new Error('login'); }
+  const d = await r.json().catch(() => ({})); d._ok = r.ok; return d;
+}
+function say(el, text, ok) { el.textContent = text; el.className = 'msg ' + (ok ? 'ok' : 'err'); }
+const nvrBox = $('nvrs');
+function field(label, input) { const d = document.createElement('div'); const l = document.createElement('label'); l.textContent = label; d.append(l, input); return d; }
+function inp(type, val, extra) { const i = document.createElement('input'); i.type = type; i.value = val ?? ''; Object.assign(i, extra || {}); return i; }
+
+function drawNames(card) {
+  const box = card.querySelector('.names'); const f = card._f;
+  box.querySelectorAll('input').forEach((i) => { card._names[i.dataset.i] = i.value; });
+  box.innerHTML = '';
+  const n = Math.max(0, Math.min(64, +f.channels.value || 0));
+  for (let i = 1; i <= n; i++) {
+    const l = document.createElement('label'); l.textContent = 'Kamera ' + i;
+    const x = inp('text', card._names[i] || '', { maxLength: 40, placeholder: 'Kamera ' + i }); x.dataset.i = i;
+    l.appendChild(x); box.appendChild(l);
+  }
+}
+function refreshRemove() { const cards = nvrBox.querySelectorAll('.nvr'); cards.forEach((c) => (c.querySelector('.rm').disabled = cards.length < 2)); }
+
+function addCard(v) {
+  const card = document.createElement('div'); card.className = 'nvr';
+  card._id = v.id; card._names = Object.assign({}, v.names || {});
+  const brand = document.createElement('select');
+  [['dahua', 'Dahua'], ['hikvision', 'Hikvision']].forEach(([val, t]) => brand.add(new Option(t, val)));
+  brand.value = v.brand || 'dahua';
+  const f = card._f = {
+    name: inp('text', v.name, { maxLength: 40 }), brand,
+    host: inp('text', v.host, { placeholder: '192.168.1.100' }),
+    port: inp('number', v.port ?? 554, { min: 1, max: 65535 }),
+    httpPort: inp('number', v.httpPort ?? 80, { min: 1, max: 65535 }),
+    channels: inp('number', v.channels ?? 4, { min: 1, max: 64 }),
+    user: inp('text', v.user ?? 'admin', { autocomplete: 'off' }),
+    pass: inp('password', '', { autocomplete: 'new-password' }),
+    skip: inp('text', v.skip || '', { placeholder: 'mis. 5,7-9', maxLength: 80 }),
+    zeroCh: inp('number', v.zeroCh === undefined || v.zeroCh === null ? '' : v.zeroCh, { min: 0, max: 512 }),
+  };
+  const mon = document.createElement('input'); mon.type = 'checkbox'; mon.checked = v.monitor !== false; f.monitor = mon;
+  const monL = document.createElement('label'); monL.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:24px;white-space:nowrap'; mon.style.cssText = 'width:auto;margin:0'; monL.append(mon, document.createTextNode('Pantau NVR ini'));
+  const zr = document.createElement('input'); zr.type = 'checkbox'; zr.checked = v.zero !== false; zr.style.cssText = 'width:auto;margin:0'; f.zero = zr;
+  const zrL = document.createElement('label'); zrL.className = 'chk'; zrL.style.cssText = 'display:flex;gap:8px;align-items:center;margin-top:24px;white-space:nowrap'; zrL.title = 'Gambar gabungan semua kamera dari NVR (channel 0). Hanya Dahua, dan fitur Zero-Channel harus aktif di NVR.'; zrL.append(zr, document.createTextNode('Zero channel'));
+  const syncZeroPh = () => { f.zeroCh.placeholder = 'otomatis: ' + ((+f.channels.value || 0) + 1); }; f.channels.addEventListener('input', syncZeroPh); syncZeroPh();
+  const syncZero = () => { const hik = f.brand.value === 'hikvision'; zr.disabled = hik; if (hik) zr.checked = false; zrL.style.opacity = hik ? 0.4 : 1; }; f.brand.addEventListener('change', syncZero); setTimeout(syncZero, 0);
+  const rmode = document.createElement('select'); rmode.add(new Option('Terus-menerus (24 jam)', 'continuous')); rmode.add(new Option('Hanya saat gerakan/alarm', 'motion')); rmode.value = v.recMode === 'motion' ? 'motion' : 'continuous'; f.recMode = rmode;
+  const rm = document.createElement('button'); rm.className = 'danger rm'; rm.textContent = 'Hapus NVR';
+  rm.onclick = () => { if (confirm('Hapus NVR "' + (f.name.value || 'ini') + '"?')) { card.remove(); refreshRemove(); } };
+  const head = document.createElement('div'); head.className = 'nvr-head';
+  head.append(field('Nama NVR', f.name), rm);
+  const row = document.createElement('div'); row.className = 'row';
+  row.append(field('Merek', f.brand), field('IP / host NVR', f.host), field('Port RTSP', f.port), field('Port web NVR (untuk nama kamera)', f.httpPort), field('Jumlah channel', f.channels),
+    field('Username NVR', f.user), field(v.hasPass ? 'Password NVR (kosongkan jika tidak diubah)' : 'Password NVR', f.pass));
+  const row2 = document.createElement('div'); row2.className = 'row'; row2.style.marginTop = '10px';
+  row2.append(monL, zrL, field('Nomor channel Zero (kosong = jumlah channel + 1)', f.zeroCh), field('Mode rekaman', f.recMode), field('Channel tidak dipantau', f.skip));
+  const det = document.createElement('details'); const sm = document.createElement('summary'); sm.textContent = 'Nama kamera (opsional)';
+  const names = document.createElement('div'); names.className = 'names'; det.append(sm, names);
+  const act = document.createElement('div'); act.className = 'actions';
+  const tb = document.createElement('button'); tb.className = 'ghost'; tb.textContent = 'Tes koneksi ke NVR';
+  const tm = document.createElement('span'); tm.className = 'tm';
+  tb.onclick = async () => {
+    tm.className = 'tm'; tm.textContent = 'Menguji...';
+    const d = await api('/app/api/test', { host: f.host.value, port: f.port.value });
+    tm.textContent = d.msg || d.error || 'Gagal'; tm.className = 'tm ' + (d.ok ? 'ok' : 'err');
+  };
+  const nb = document.createElement('button'); nb.className = 'ghost'; nb.textContent = 'Ambil nama kamera dari NVR';
+  nb.onclick = async () => {
+    tm.className = 'tm'; tm.textContent = 'Mengambil nama...';
+    const d = await api('/app/api/nvr-names', { id: card._id, brand: f.brand.value, host: f.host.value, port: f.httpPort.value, user: f.user.value, pass: f.pass.value });
+    if (!d.ok) { tm.textContent = d.msg || d.error || 'Gagal'; tm.className = 'tm err'; return; }
+    const n = +f.channels.value; let filled = 0;
+    for (let i = 1; i <= n; i++) if (d.names[i]) { card._names[i] = d.names[i]; filled++; }
+    names.querySelectorAll('input').forEach((x) => { x.value = card._names[x.dataset.i] || ''; });
+    det.open = true;
+    tm.textContent = `Berhasil: ${filled} nama diisi.` + (d.total > n ? ` NVR melaporkan sampai channel ${d.total}; naikkan "Jumlah channel" bila perlu.` : '') + ' Klik "Simpan & terapkan" untuk menyimpan.';
+    tm.className = 'tm ok';
+  };
+  act.append(tb, nb, tm);
+  card.append(head, row, row2, det, act);
+  f.channels.oninput = () => drawNames(card);
+  nvrBox.appendChild(card); drawNames(card); refreshRemove();
+}
+async function loadConfig() {
+  const c = await api('/app/api/config'); nvrBox.innerHTML = '';
+  c.nvrs.forEach(addCard);
+  if (c.monitor) $('mi').value = String(c.monitor.intervalMin);
+}
+$('addNvr').onclick = () => {
+  const n = nvrBox.querySelectorAll('.nvr').length + 1;
+  if (n > 16) return say($('cm'), 'Maksimal 16 NVR', false);
+  addCard({ name: 'NVR ' + n, brand: 'dahua', host: '', port: 554, user: 'admin', channels: 4, names: {} });
+  nvrBox.lastChild.scrollIntoView({ behavior: 'smooth', block: 'center' });
+};
+$('save').onclick = async () => {
+  const list = [...nvrBox.querySelectorAll('.nvr')].map((card) => {
+    const f = card._f; const names = card._names;
+    card.querySelectorAll('.names input').forEach((i) => { names[i.dataset.i] = i.value; });
+    const nm = {}; for (let i = 1; i <= +f.channels.value; i++) if (names[i]) nm[i] = names[i];
+    return { id: card._id, name: f.name.value, brand: f.brand.value, host: f.host.value, port: f.port.value, httpPort: f.httpPort.value,
+      channels: f.channels.value, user: f.user.value, pass: f.pass.value, names: nm,
+      monitor: f.monitor.checked, recMode: f.recMode.value, skip: f.skip.value, zero: f.zero.checked, zeroCh: f.zeroCh.value };
+  });
+  say($('cm'), 'Menyimpan...', true);
+  const d = await api('/app/api/config', { nvrs: list, monitor: { intervalMin: +$('mi').value } });
+  if (d._ok) { say($('cm'), 'Tersimpan. go2rtc dimulai ulang.', true); loadConfig(); } else say($('cm'), d.error || 'Gagal', false);
+};
+
+async function loadUsers() {
+  const d = await api('/app/api/users'); const tb = $('ulist'); tb.innerHTML = '';
+  d.users.forEach((u) => {
+    const tr = document.createElement('tr');
+    const a = document.createElement('td'); a.textContent = u.name + (u.name === d.me ? ' (saya)' : '');
+    const b = document.createElement('td'); b.textContent = u.role === 'admin' ? 'Admin' : 'Viewer';
+    const c = document.createElement('td');
+    if (u.name !== d.me) {
+      const x = document.createElement('button'); x.className = 'danger'; x.textContent = 'Hapus';
+      x.onclick = async () => { if (confirm('Hapus pengguna ' + u.name + '?')) { await api('/app/api/users/delete', { name: u.name }); loadUsers(); } };
+      c.appendChild(x);
+    }
+    tr.append(a, b, c); tb.appendChild(tr);
+  });
+}
+$('addU').onclick = async () => {
+  const d = await api('/app/api/users', { name: $('nu').value, role: $('nr').value, password: $('np').value });
+  if (d._ok) { say($('um'), 'Tersimpan.', true); $('nu').value = ''; $('np').value = ''; loadUsers(); } else say($('um'), d.error || 'Gagal', false);
+};
+$('chg').onclick = async () => {
+  const d = await api('/app/api/password', { old: $('po').value, new: $('pn').value });
+  if (d._ok) { say($('pm'), 'Password diganti.', true); $('po').value = ''; $('pn').value = ''; } else say($('pm'), d.error || 'Gagal', false);
+};
+$('rs').onclick = async () => { $('rs').disabled = true; await api('/app/api/restart', {}); $('rs').disabled = false; loadLogs(); };
+async function loadLogs() {
+  const d = await api('/app/api/logs'); $('dot').className = 'dot' + (d.running ? ' on' : '');
+  const el = $('log'), bottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 20;
+  el.textContent = d.lines.join('\n') || '(belum ada log)'; if (bottom) el.scrollTop = el.scrollHeight;
+}
+loadConfig(); loadUsers(); loadLogs(); setInterval(loadLogs, 3000);
+</script><script>
+// ---------- Switch (SNMP) & Telegram ----------
+let NCFG = null;
+const KINDS = [['', '— tidak dipetakan —'], ['camera', 'Kamera'], ['nvr', 'NVR'], ['switch', 'Switch'], ['other', 'Perangkat lain']];
+function mkSel(opts, val) { const s = document.createElement('select'); opts.forEach(([v, t]) => s.add(new Option(t, v))); s.value = val; if (s.value !== val) s.value = opts.length ? opts[0][0] : ''; return s; }
+function refOptions(kind, selfId) {
+  if (kind === 'camera') return NCFG.nvrs.flatMap((n) => Array.from({ length: n.channels }, (_, i) => [`${n.id}:${i + 1}`, `${n.name} · ch ${i + 1}${n.names && n.names[i + 1] ? ' ' + n.names[i + 1] : ''}`]));
+  if (kind === 'nvr') return NCFG.nvrs.map((n) => [String(n.id), n.name]);
+  if (kind === 'switch') return NCFG.switches.filter((x) => x.id !== selfId).map((x) => [String(x.id), x.name]);
+  return [];
+}
+function camName(ref) { const [nid, ch] = String(ref).split(':'); const n = NCFG.nvrs.find((x) => String(x.id) === nid); return n ? ((n.names || {})[ch] || '') : ''; }
+
+function renderPortMap(card) {
+  const box = card._mapBox; box.textContent = '';
+  const idxs = new Set([...card._ports.map((p) => String(p.idx)), ...Object.keys(card._map)]);
+  const rows = [...idxs].map(Number).sort((a, b) => a - b);
+  if (!rows.length) { box.appendChild(Object.assign(document.createElement('div'), { className: 'hint', textContent: 'Klik "Tes & baca port" untuk menampilkan daftar port switch.' })); return; }
+  const t = document.createElement('table'); const hr = document.createElement('tr');
+  ['Port', 'Keadaan', 'Dipetakan ke', 'Tujuan', 'Nama / label'].forEach((x) => { const th = document.createElement('th'); th.textContent = x; hr.appendChild(th); }); t.appendChild(hr);
+  rows.forEach((idx) => {
+    const p = card._ports.find((x) => x.idx === idx), m = card._map[idx] || { kind: '', ref: '', label: '' };
+    const tr = document.createElement('tr'); const td = () => tr.appendChild(document.createElement('td'));
+    td().textContent = p ? p.name : 'port ' + idx;
+    td().textContent = p ? (p.up ? `tersambung${p.speed ? ' ' + p.speed + 'M' : ''}` : 'putus') + (p.poe ? ' · PoE ' + p.poe : '') + (p.lldp ? ' · ' + p.lldp : (p.macs && p.macs.length ? ' · ' + p.macs[0] + (p.macCount > 1 ? ' +' + (p.macCount - 1) : '') : '')) : '(belum dibaca)';
+    const kSel = mkSel(KINDS, m.kind || ''), rSel = document.createElement('select'), lab = document.createElement('input'); lab.maxLength = 40; lab.value = m.label || ''; lab.placeholder = 'opsional';
+    const fillRef = () => { rSel.textContent = ''; const o = refOptions(kSel.value, card._id); o.forEach(([v, tx]) => rSel.add(new Option(tx, v))); rSel.style.display = o.length ? '' : 'none'; if (m.ref && o.some(([v]) => v === m.ref)) rSel.value = m.ref; };
+    const commit = () => {
+      if (!kSel.value) { delete card._map[idx]; return; }
+      card._map[idx] = { kind: kSel.value, ref: kSel.value === 'other' ? '' : rSel.value, label: lab.value.trim() };
+    };
+    kSel.onchange = () => { m.ref = ''; fillRef(); if (kSel.value === 'camera' && !lab.value) lab.value = camName(rSel.value); commit(); };
+    rSel.onchange = () => { if (kSel.value === 'camera' && (!lab.value || lab.dataset.auto === '1')) { lab.value = camName(rSel.value); lab.dataset.auto = '1'; } commit(); };
+    lab.oninput = () => { lab.dataset.auto = '0'; commit(); };
+    fillRef(); td().appendChild(kSel); td().appendChild(rSel); td().appendChild(lab); box.appendChild(t); t.appendChild(tr);
+  });
+}
+
+function addSwCard(v) {
+  v = v || { name: 'Switch ' + (document.querySelectorAll('#sws .nvr').length + 1), host: '', port: 161, version: '2c', poeOffset: 0, monitor: true, ports: {} };
+  const card = document.createElement('div'); card.className = 'nvr'; card._id = v.id; card._map = JSON.parse(JSON.stringify(v.ports || {})); card._ports = [];
+  const f = { name: inp('text', v.name, { maxLength: 40 }), host: inp('text', v.host, { maxLength: 253, placeholder: '192.168.1.2' }), port: inp('number', v.port || 161, { min: 1, max: 65535 }),
+    community: inp('password', '', { autocomplete: 'new-password', placeholder: v.hasCommunity ? '(tersimpan, kosongkan bila tidak diubah)' : 'mis. public' }), poeOffset: inp('number', v.poeOffset || 0, { min: 0, max: 48 }) };
+  f.version = mkSel([['2c', 'SNMP v2c'], ['1', 'SNMP v1']], v.version || '2c');
+  const mon = document.createElement('input'); mon.type = 'checkbox'; mon.checked = v.monitor !== false; f.monitor = mon; card._f = f;
+  const rm = document.createElement('button'); rm.className = 'ghost'; rm.textContent = 'Hapus'; rm.onclick = () => card.remove();
+  const head = document.createElement('div'); head.className = 'nvr-head'; head.append(field('Nama switch', f.name), field('Alamat IP', f.host), field('Port UDP', f.port), rm);
+  const row = document.createElement('div'); row.className = 'row'; row.style.marginTop = '10px';
+  const monL = document.createElement('label'); monL.className = 'chk'; monL.style.marginTop = '24px'; mon.style.cssText = 'width:auto;margin:0'; monL.append(mon, document.createTextNode('Pantau switch ini'));
+  row.append(field('Community (SNMP)', f.community), field('Versi', f.version), field('Geseran indeks PoE', f.poeOffset), monL);
+  const act = document.createElement('div'); act.className = 'actions';
+  const probe = document.createElement('button'); probe.className = 'ghost'; probe.textContent = 'Tes & baca port'; const tm = document.createElement('span'); tm.className = 'tm';
+  probe.onclick = async () => {
+    probe.disabled = true; tm.className = 'tm'; tm.textContent = 'Membaca switch...';
+    const d = await api('/app/api/network/probe', { id: card._id, host: f.host.value, port: f.port.value, community: f.community.value, version: f.version.value, poeOffset: f.poeOffset.value }).catch(() => ({}));
+    probe.disabled = false;
+    if (!d.ok) { tm.className = 'tm err'; tm.textContent = d.error || 'Gagal'; return; }
+    card._ports = d.ports; tm.className = 'tm ok';
+    tm.textContent = `Terhubung: ${d.name || 'switch'} · ${d.ports.length} port · PoE ${d.hasPoe ? 'terbaca' : 'tidak dilaporkan'}${d.poeMain ? ` (${d.poeMain.cons}/${d.poeMain.w} W)` : ''}${d.descr ? ' · ' + d.descr : ''}`;
+    renderPortMap(card);
+  };
+  act.append(probe, tm);
+  const det = document.createElement('details'); const sm = document.createElement('summary'); sm.textContent = 'Pemetaan port (port mana tersambung ke apa)'; det.appendChild(sm);
+  const hint = document.createElement('p'); hint.className = 'hint'; hint.textContent = 'Port yang dipetakan dipantau: bila putus, alert dikirim dengan nama kamera. Geseran indeks PoE hanya perlu diubah bila status PoE di halaman Jaringan tampak bergeser satu port dari kenyataan.';
+  card._mapBox = document.createElement('div'); card._mapBox.className = 'sw-map'; det.append(hint, card._mapBox);
+  if (Object.keys(card._map).length) det.open = true;
+  card.append(head, row, act, det); $('sws').appendChild(card); renderPortMap(card);
+}
+async function loadNet() {
+  NCFG = await api('/app/api/network/config'); $('sws').textContent = '';
+  NCFG.switches.forEach(addSwCard);
+  const t = NCFG.telegram; $('tgOn').checked = !!t.enabled; $('tgChat').value = t.chatId || ''; $('tgConf').value = String(t.confirm); $('tgRep').value = String(t.repeatMin); $('tgRec').checked = t.notifyRecover !== false;
+  $('tgToken').placeholder = t.hasToken ? '(tersimpan, kosongkan bila tidak diubah)' : '123456789:AA...';
+}
+$('addSw').onclick = () => { if (NCFG) addSwCard(); };
+$('tgFind').onclick = async () => {
+  const m = $('tgm'); say(m, 'Mencari...', true); $('tgChats').textContent = '';
+  const d = await api('/app/api/telegram/chats', { token: $('tgToken').value.trim() }).catch(() => ({}));
+  if (!d.ok) return say(m, d.error || 'Gagal', false);
+  if (!d.chats.length) return say(m, 'Belum ada chat. Kirim pesan ke bot Anda dulu (atau tambahkan bot ke grup dan kirim pesan), lalu coba lagi.', false);
+  say(m, 'Pilih chat tujuan:', true);
+  d.chats.forEach((c) => { const b = document.createElement('button'); b.className = 'ghost'; b.textContent = `${c.name || '(tanpa nama)'} · ${c.type} · ${c.id}`; b.onclick = () => { $('tgChat').value = c.id; say(m, 'Chat ID diisi. Klik "Kirim pesan tes" lalu simpan.', true); }; $('tgChats').appendChild(b); });
+};
+$('tgTest').onclick = async () => {
+  const m = $('tgm'); say(m, 'Mengirim...', true);
+  const d = await api('/app/api/telegram/test', { token: $('tgToken').value.trim(), chatId: $('tgChat').value.trim() }).catch(() => ({}));
+  say(m, d.ok ? 'Pesan tes terkirim. Cek Telegram Anda.' : (d.error || 'Gagal mengirim'), !!d.ok);
+};
+$('saveNet').onclick = async () => {
+  const sws = [...document.querySelectorAll('#sws .nvr')].map((c) => { const f = c._f; return { id: c._id, name: f.name.value, host: f.host.value, port: f.port.value, community: f.community.value, version: f.version.value, poeOffset: f.poeOffset.value, monitor: f.monitor.checked, ports: c._map }; });
+  const d = await api('/app/api/network/config', { switches: sws, telegram: { enabled: $('tgOn').checked, token: $('tgToken').value.trim(), chatId: $('tgChat').value.trim(), confirm: $('tgConf').value, repeatMin: $('tgRep').value, notifyRecover: $('tgRec').checked } });
+  if (!d._ok) return say($('nm'), d.error || 'Gagal menyimpan', false);
+  say($('nm'), 'Tersimpan. Data switch pertama muncul di halaman Jaringan setelah pengecekan berikutnya.', true); $('tgToken').value = ''; await loadNet();
+};
+loadNet();
+</script>
+</body></html>

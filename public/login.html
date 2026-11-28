@@ -1,0 +1,24 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Masuk - CCTV</title><link rel="stylesheet" href="/app/style.css"></head><body>
+<form class="card" id="f" autocomplete="on">
+  <h1>CCTV Monitor</h1><p>Masuk untuk melihat kamera.</p>
+  <label for="u">Username</label><input id="u" name="username" autocomplete="username" autofocus required>
+  <label for="p">Password</label><input id="p" name="password" type="password" autocomplete="current-password" required>
+  <button class="full" id="b">Masuk</button><div class="msg err" id="m"></div>
+</form>
+<script>
+const f = document.getElementById('f'), m = document.getElementById('m'), b = document.getElementById('b');
+f.onsubmit = async (e) => {
+  e.preventDefault(); b.disabled = true; m.textContent = '';
+  try {
+    const r = await fetch('/app/api/login', { method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ username: f.u.value, password: f.p.value }) });
+    const d = await r.json();
+    if (r.ok) {
+      const n = new URLSearchParams(location.search).get('next');
+      location.href = n && n.startsWith('/') && !n.startsWith('//') ? n : '/';
+    } else m.textContent = d.error || 'Gagal masuk';
+  } catch { m.textContent = 'Tidak bisa menghubungi server'; }
+  b.disabled = false;
+};
+</script></body></html>

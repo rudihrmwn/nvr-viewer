@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cam</title>
+<style>
+  html, body { margin:0; height:100%; background:#000; overflow:hidden; }
+  video-stream { display:block; position:relative; width:100%; height:100%; }
+  video-stream video { width:100%; height:100%; object-fit:contain; background:#000; display:block; }
+  video-stream .info { display:none !important; }   /* sembunyikan pesan error/mode bawaan go2rtc */
+  #off { position:absolute; inset:0; display:none; align-items:center; justify-content:center; pointer-events:none;
+         color:#6b7280; font:12px system-ui,sans-serif; }
+</style>
+</head>
+<body>
+<script type="module" src="./video-stream.js"></script>
+<div id="off">Tidak ada sinyal</div>
+<script type="module">
+  const p = new URLSearchParams(location.search);
+  const name = p.get('src');
+  const v = document.createElement('video-stream');
+  v.background = true;
+  if (p.get('mode')) v.mode = p.get('mode');
+  v.src = new URL('api/ws?src=' + encodeURIComponent(name), location.href);
+  document.body.prepend(v);
+  if (p.get('ui') !== '1') v.video.controls = false;   // grid: tanpa kontrol; perbesar (ui=1): ada kontrol
+
+  // tampilkan "Tidak ada sinyal" bila video tidak berjalan > 8 detik (tanpa detail error)
+  const off = document.getElementById('off');
+  let last = -1, since = Date.now();
+  setInterval(() => {
+    const t = v.video ? v.video.currentTime : 0;
+    if (t !== last) { last = t; since = Date.now(); }
+    off.style.display = Date.now() - since > 8000 ? 'flex' : 'none';
+  }, 1000);
+</script>
+</body>
+</html>

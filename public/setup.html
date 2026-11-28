@@ -1,0 +1,20 @@
+<!doctype html><html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Pengaturan awal - CCTV</title><link rel="stylesheet" href="/app/style.css"></head><body>
+<form class="card" id="f">
+  <h1>Buat akun admin</h1><p>Pengaturan awal. Akun ini bisa melihat kamera dan mengubah pengaturan.</p>
+  <label for="u">Username</label><input id="u" autocomplete="username" value="admin" required>
+  <label for="p">Password (minimal 8 karakter)</label><input id="p" type="password" autocomplete="new-password" minlength="8" required>
+  <label for="p2">Ulangi password</label><input id="p2" type="password" autocomplete="new-password" minlength="8" required>
+  <button class="full" id="b">Buat akun</button><div class="msg err" id="m"></div>
+</form>
+<script>
+const f = document.getElementById('f'), m = document.getElementById('m');
+f.onsubmit = async (e) => {
+  e.preventDefault();
+  if (f.p.value !== f.p2.value) { m.textContent = 'Password tidak sama'; return; }
+  const r = await fetch('/app/api/setup', { method:'POST', headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({ username: f.u.value, password: f.p.value }) });
+  const d = await r.json();
+  if (r.ok) location.href = '/login'; else m.textContent = d.error || 'Gagal';
+};
+</script></body></html>

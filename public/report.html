@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Laporan Uptime - CCTV</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e5e7eb; color: #111827; font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .tool { background: #111827; color: #f9fafb; padding: 10px 16px; display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+  .tool label { display: block; font-size: 11px; color: #9ca3af; margin-bottom: 3px; }
+  .tool input, .tool select { background: #1f2937; color: #f9fafb; border: 1px solid #374151; border-radius: 6px; padding: 6px 8px; font: inherit; }
+  .tool button, .tool a { background: #2563eb; color: #fff; border: 0; border-radius: 6px; padding: 7px 14px; font: inherit; cursor: pointer; text-decoration: none; }
+  .tool a.ghost { background: transparent; border: 1px solid #374151; color: #e5e7eb; }
+  .tool .sp { flex: 1; }
+  .paper { background: #fff; width: 210mm; min-height: 297mm; margin: 16px auto; padding: 16mm 15mm; box-shadow: 0 2px 12px rgba(0,0,0,.2); }
+  .paper + .paper { page-break-before: always; }
+  h1 { font-size: 20px; margin: 0 0 2px; } h2 { font-size: 15px; margin: 14px 0 6px; border-bottom: 1px solid #d1d5db; padding-bottom: 3px; }
+  .sub { color: #4b5563; margin: 0 0 10px; }
+  .kpis { display: grid; grid-template-columns: repeat(5, 1fr); gap: 8px; margin: 8px 0; }
+  .kpi { border: 1px solid #d1d5db; border-radius: 6px; padding: 8px; } .kpi b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; } .kpi span { font-size: 11px; color: #4b5563; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; } th, td { border: 1px solid #d1d5db; padding: 3px 6px; text-align: left; }
+  th { background: #f3f4f6; } td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+  .ok { color: #15803d; } .warn { color: #b45309; } .bad { color: #b91c1c; font-weight: 600; }
+  .note { font-size: 11px; color: #4b5563; margin-top: 10px; }
+  .sign { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 26px; text-align: center; font-size: 12px; }
+  .sign div { padding-top: 54px; border-top: 1px solid #111827; }
+  .empty { padding: 30px; text-align: center; color: #6b7280; }
+  .foot { margin-top: 12px; font-size: 10px; color: #6b7280; }
+  @page { size: A4; margin: 0; }
+  @media print {
+    body { background: #fff; } .tool { display: none; }
+    .paper { box-shadow: none; margin: 0; width: auto; min-height: 0; padding: 14mm 14mm; }
+    tr { page-break-inside: avoid; }
+  }
+  @media (max-width: 800px) { .paper { width: auto; margin: 0; padding: 14px; } .kpis { grid-template-columns: repeat(2, 1fr); } }
+</style></head><body>
+<div class="tool">
+  <div><label for="mon">Bulan</label><input type="month" id="mon"></div>
+  <div><label for="nsel">NVR</label><select id="nsel"></select></div>
+  <button id="go">Tampilkan</button>
+  <button id="pr">Cetak / Simpan PDF</button>
+  <span class="sp"></span>
+  <a class="ghost" href="/monitor">← Pemantauan</a>
+</div>
+<div id="out"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const pad = (n) => String(n).padStart(2, '0');
+const MON = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+const fmtP = (v, d = 2) => (v === null || v === undefined ? '–' : v.toFixed(d).replace('.', ',') + '%');
+const fmtDur = (min) => { min = Math.round(min); if (min < 60) return min + ' mnt'; const h = Math.floor(min / 60), m = min % 60; return h >= 24 ? Math.floor(h / 24) + ' hr ' + (h % 24) + ' j' : h + ' j ' + (m ? m + ' mnt' : ''); };
+const fmtT = (ms) => { const d = new Date(ms); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const cls = (v) => (v === null ? '' : v >= 99 ? 'ok' : v >= 95 ? 'warn' : 'bad');
+
+function el(tag, text, c) { const e = document.createElement(tag); if (text !== undefined && text !== null) e.textContent = text; if (c) e.className = c; return e; }
+function td(text, c) { return el('td', text, c); }
+function table(heads, rows, numCols) {
+  const t = el('table'), th = el('tr');
+  heads.forEach((h, i) => th.appendChild(el('th', h, numCols && numCols.includes(i) ? 'n' : '')));
+  t.appendChild(th);
+  rows.forEach((r) => { const tr = el('tr'); r.forEach((c, i) => { const x = typeof c === 'object' && c !== null ? td(c.t, (numCols && numCols.includes(i) ? 'n ' : '') + (c.c || '')) : td(c, numCols && numCols.includes(i) ? 'n' : ''); tr.appendChild(x); }); t.appendChild(tr); });
+  return t;
+}
+
+function paper(rep, n, who) {
+  const p = el('section', null, 'paper');
+  p.appendChild(el('h1', 'Laporan Uptime Pemantauan CCTV'));
+  const mm = rep.month.split('-');
+  p.appendChild(el('p', `${n.name} (${n.host}) · ${MON[+mm[1] - 1]} ${mm[0]} · interval pengecekan saat ini ${rep.interval} menit` + (rep.partial ? ' · bulan berjalan (belum selesai)' : ''), 'sub'));
+
+  const k = el('div', null, 'kpis');
+  [['Ketersediaan NVR', fmtP(n.nvrUpPct), cls(n.nvrUpPct)], ['Rata-rata kamera online', fmtP(n.avgOnlinePct), cls(n.avgOnlinePct)],
+   ['Ketersediaan rekaman', fmtP(n.avgRecPct), cls(n.avgRecPct)], ['Jumlah gangguan', String(n.incidentCount), n.incidentCount ? 'warn' : 'ok'],
+   ['Kelengkapan data', fmtP(n.coveragePct, 1), n.coveragePct >= 95 ? 'ok' : 'warn']].forEach(([l, v, c]) => {
+    const d = el('div', null, 'kpi'); d.appendChild(el('b', v, c)); d.appendChild(el('span', l)); k.appendChild(d);
+  });
+  p.appendChild(k);
+  if (n.coveragePct < 95) p.appendChild(el('p', `Perhatian: hanya ${fmtDur(n.coveredMin)} dari ${fmtDur(n.expectedMin)} periode laporan yang tercatat (server pemantau tidak berjalan sebagian waktu). Angka di bawah dihitung dari data yang ada.`, 'note warn'));
+
+  p.appendChild(el('h2', 'Per kamera'));
+  if (!n.cams.length) p.appendChild(el('div', 'Belum ada data pada bulan ini.', 'empty'));
+  else p.appendChild(table(['Ch', 'Kamera', 'Online', 'Merekam', 'Gangguan', 'Terlama', 'Total gangguan'],
+    n.cams.map((c) => [String(c.ch), c.name, { t: fmtP(c.onlinePct), c: cls(c.onlinePct) }, { t: fmtP(c.recPct), c: cls(c.recPct) }, String(c.incidents), c.incidents ? fmtDur(c.longestMin) : '–', c.incidents ? fmtDur(c.downMin) : '–']), [0, 2, 3, 4, 5, 6]));
+
+  p.appendChild(el('h2', 'Hari rekaman per channel'));
+  const rd = n.recDays;
+  if (!rd) p.appendChild(el('p', 'Data hari rekaman belum dibaca dari NVR (dibaca otomatis tiap pukul 03.30, atau lewat menu Pemantauan → Hari rekaman).', 'note'));
+  else {
+    p.appendChild(table(['Ch', 'Kamera', 'Hari ada rekaman bulan ini', 'Rekaman tertua di NVR', 'Rentang tersimpan', 'Celah'],
+      rd.cams.map((c) => c.unknown ? [String(c.ch), c.name, '–', '–', '–', '–'] : [String(c.ch), c.name,
+        c.monthKnown ? { t: `${c.monthWith} dari ${c.monthKnown} hari${c.monthKnown < c.monthDays ? ` · ${c.monthDays - c.monthKnown} hari belum tercatat` : ''}`, c: c.monthKnown && c.monthWith === c.monthKnown ? 'ok' : c.monthWith / (c.monthKnown || 1) >= 0.9 ? 'warn' : 'bad' } : 'belum tercatat',
+        c.oldest ? c.oldest.split('-').reverse().join('/') : { t: 'tidak ada', c: 'bad' }, c.spanDays ? c.spanDays + ' hari' : '–', { t: [c.gapDays ? c.gapDays + ' hari kosong' : '', c.unknownDays ? c.unknownDays + ' hari belum terbaca' : ''].filter(Boolean).join(', ') || 'tidak ada', c: c.gapDays || c.unknownDays ? 'warn' : 'ok' }]), [2, 4, 5]));
+    p.appendChild(el('p', `Dibaca dari daftar file rekaman NVR, diperbarui ${fmtT(rd.asOf)}. "Hari ada rekaman" = ada minimal satu file rekaman pada hari itu (menurut tanggal NVR), bukan berarti 24 jam penuh. Ukuran 24 jam dilihat pada "Ketersediaan rekaman" di atas. Hari yang belum tercatat tidak dihitung.`, 'note'));
+  }
+
+  p.appendChild(el('h2', `Gangguan terpanjang${n.incidentCount > n.incidents.length ? ` (${n.incidents.length} dari ${n.incidentCount})` : ''}`));
+  if (!n.incidents.length) p.appendChild(el('p', 'Tidak ada gangguan tercatat.', 'note ok'));
+  else p.appendChild(table(['Mulai', 'Kamera', 'Jenis', 'Perkiraan durasi'], n.incidents.map((i) => [fmtT(i.startMs), `Ch ${i.ch} · ${i.name}`, i.kind, fmtDur(i.durMin)]), [3]));
+
+  p.appendChild(el('h2', 'Hard disk & jam NVR'));
+  if (!n.disks.length) p.appendChild(el('p', 'Data hard disk tidak tersedia.', 'note'));
+  else p.appendChild(table(['Disk', 'Model', 'Kapasitas', 'Terisi', 'Suhu maks.', 'Status terburuk'],
+    n.disks.map((d) => [d.name, d.model || '–', d.capacityGB ? d.capacityGB + ' GB' : '–', d.usedPct !== null && d.usedPct !== undefined ? d.usedPct + '%' : '–',
+      d.maxTemp !== null ? d.maxTemp + ' °C' : '–', { t: ['Baik', 'Peringatan', 'Kritis'][d.worst] || '–', c: ['ok', 'warn', 'bad'][d.worst] }]), [2, 3, 4]));
+  p.appendChild(el('p', 'Selisih jam NVR terhadap server (terbesar): ' + (n.maxClockOffsetSec === null ? '–' : Math.round(n.maxClockOffsetSec) + ' detik'), 'note'));
+
+  p.appendChild(el('p', 'Cara membaca: setiap interval, server bertanya ke NVR. "Online" = kamera terhubung ke NVR. "Merekam" = NVR melaporkan kamera sedang merekam; pada mode gerakan, kamera terhubung dianggap normal. '
+    + 'Saat NVR tidak terjangkau, kamera dihitung tidak merekam (tidak ada bukti rekaman), tetapi tidak dihitung offline. Durasi gangguan adalah perkiraan berdasarkan interval pengecekan; gangguan lebih pendek dari interval bisa terlewat. '
+    + 'Status SMART lengkap dan beban CPU tidak tersedia dari API NVR.', 'note'));
+  const s = el('div', null, 'sign'); ['Disiapkan oleh', 'Diperiksa oleh', 'Disetujui oleh'].forEach((t) => s.appendChild(el('div', t))); p.appendChild(s);
+  p.appendChild(el('div', `Dibuat ${fmtT(rep.generatedAt)} oleh ${who || 'sistem'} · NVR ID ${n.id}`, 'foot'));
+  return p;
+}
+
+async function load() {
+  const out = $('out'); out.textContent = '';
+  const month = $('mon').value, nvr = $('nsel').value;
+  if (!month) return;
+  const r = await fetch('/app/api/monitor/report?month=' + encodeURIComponent(month) + '&nvr=' + encodeURIComponent(nvr));
+  if (r.status === 401) { location.href = '/login'; return; }
+  const rep = await r.json().catch(() => null);
+  if (!r.ok || !rep) { const p = el('section', null, 'paper'); p.appendChild(el('div', (rep && rep.error) || 'Gagal memuat laporan', 'empty')); out.appendChild(p); return; }
+  if (!rep.nvrs.length) { const p = el('section', null, 'paper'); p.appendChild(el('div', 'Tidak ada NVR yang dipantau.', 'empty')); out.appendChild(p); return; }
+  rep.nvrs.forEach((n) => out.appendChild(paper(rep, n, window._who)));
+}
+
+(async () => {
+  const d = new Date(); $('mon').value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}`;
+  const r = await fetch('/app/api/monitor/nvrs');
+  if (r.status === 401) { location.href = '/login'; return; }
+  const j = await r.json().catch(() => ({ nvrs: [] }));
+  const sel = $('nsel'); sel.add(new Option('Semua NVR', 'all'));
+  (j.nvrs || []).forEach((n) => sel.add(new Option(n.name, String(n.id))));
+  try { const m = await (await fetch('/app/api/me')).json(); window._who = m.user; } catch (e) {}
+  $('go').onclick = load; $('mon').onchange = load; sel.onchange = load; $('pr').onclick = () => window.print();
+  load();
+})();
+</script></body></html>

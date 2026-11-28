@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Jaringan - CCTV</title><link rel="stylesheet" href="/app/style.css">
+<style>
+  header { display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; } header .sp { flex:1; } header a { color:var(--text); font-size:13px; text-decoration:none; border:1px solid var(--line); padding:4px 10px; border-radius:8px; }
+  header a:hover { border-color:var(--accent); }
+  main { max-width:1180px; margin:0 auto; padding:16px; }
+  .tabs { display:flex; gap:4px; margin-bottom:14px; border-bottom:1px solid var(--line); }
+  .tabs button { background:transparent; color:var(--muted); border:0; border-bottom:2px solid transparent; border-radius:0; padding:8px 14px; }
+  .tabs button.on { color:var(--text); border-bottom-color:var(--accent); }
+  .bar { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px; } .bar .grow { flex:1; }
+  .alerts { background:var(--panel); border:1px solid var(--line); border-left:4px solid var(--ok); border-radius:10px; padding:10px 14px; margin-bottom:14px; font-size:13px; }
+  .alerts.bad { border-left-color:#ef4444; } .alerts.warn { border-left-color:#f59e0b; }
+  .alerts ul { margin:6px 0 0; padding-left:18px; } .alerts li.l2 { color:#ef4444; } .alerts li.l1 { color:#f59e0b; } .alerts small { color:var(--muted); }
+  .card2 { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:14px; }
+  .card2 h2 { font-size:16px; margin:0; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .badge { font-size:11px; padding:2px 9px; border-radius:99px; border:1px solid; font-weight:600; }
+  .badge.ok { color:#22c55e; border-color:#22c55e; } .badge.warn { color:#f59e0b; border-color:#f59e0b; } .badge.crit { color:#ef4444; border-color:#ef4444; } .badge.none { color:var(--muted); border-color:var(--line); }
+  .meta { display:flex; flex-wrap:wrap; gap:6px 22px; font-size:13px; color:var(--muted); margin:8px 0; } .meta b { color:var(--text); font-weight:500; }
+  table { width:100%; border-collapse:collapse; font-size:13px; margin-top:6px; } th { color:var(--muted); font-weight:500; font-size:12px; }
+  td, th { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); } tr.dim td { color:var(--muted); }
+  .up { color:#22c55e; } .down { color:#ef4444; } .pw { color:#38bdf8; }
+  .pbar { display:inline-block; width:120px; height:8px; background:#2a303b; border-radius:4px; vertical-align:middle; margin-right:6px; overflow:hidden; } .pbar i { display:block; height:100%; background:#22c55e; }
+  .empty { padding:30px; text-align:center; color:var(--muted); } .note { font-size:12px; color:var(--muted); margin-top:10px; }
+  .legend { display:flex; gap:16px; flex-wrap:wrap; font-size:12px; color:var(--muted); margin:0 0 8px; } .legend i { display:inline-block; width:12px; height:12px; border-radius:3px; margin-right:5px; vertical-align:-2px; border:2px solid; }
+  .topo { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:10px; overflow:auto; }
+  svg text { font-family:inherit; fill:var(--text); } svg .sub { fill:var(--muted); font-size:10px; } svg .pl { fill:var(--muted); font-size:9px; }
+  svg .ok { stroke:#22c55e; } svg .warn { stroke:#f59e0b; } svg .crit { stroke:#ef4444; } svg .none { stroke:#64748b; }
+  .scroll { overflow-x:auto; }
+</style></head><body>
+<header><h1>Jaringan &amp; PoE</h1><span class="sp"></span>
+  <a href="/">← Kamera</a><a href="/monitor">Pemantauan</a><a href="/report">Laporan uptime</a><a href="/settings" id="setLink" style="display:none">Pengaturan</a></header>
+<main>
+  <div id="alerts" class="alerts">Memuat...</div>
+  <div class="tabs"><button class="on" data-t="topo">Topologi</button><button data-t="sw">Switch &amp; PoE</button><button data-t="ev">Kejadian</button></div>
+  <div class="bar"><span id="stamp" class="note" style="margin:0"></span><span class="grow"></span><button id="pollNow" style="display:none">Periksa sekarang</button><span class="msg" id="pm"></span></div>
+
+  <section id="v-topo">
+    <div class="legend"><span><i style="border-color:#22c55e"></i>normal</span><span><i style="border-color:#f59e0b"></i>peringatan (mis. tidak merekam)</span><span><i style="border-color:#ef4444"></i>masalah / offline</span><span><i style="border-color:#64748b"></i>tidak ada data</span><span>garis putus-putus = link putus, garis biru tebal = PoE memberi daya</span></div>
+    <div class="topo" id="topo"><div class="empty">Memuat...</div></div>
+    <p class="note">Hubungan digambar dari pemetaan port di Pengaturan, ditambah tetangga yang terdeteksi lewat LLDP. Status kamera berasal dari NVR.</p>
+  </section>
+  <section id="v-sw" style="display:none"><label style="display:inline-flex;gap:6px;align-items:center;font-size:13px;margin-bottom:10px"><input type="checkbox" id="hide" checked style="width:auto;margin:0"> Sembunyikan port kosong (putus dan tanpa pemetaan)</label><div id="sws"></div></section>
+  <section id="v-ev" style="display:none"><div class="card2" id="evs"></div></section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const pad = (n) => String(n).padStart(2, '0');
+const fT = (ms) => { const d = new Date(ms); return `${pad(d.getDate())}/${pad(d.getMonth() + 1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const ago = (ms) => { const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'baru saja' : m < 60 ? m + ' mnt lalu' : Math.round(m / 60) + ' j lalu'; };
+const upt = (s) => { const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600); return d ? `${d} hr ${h} j` : `${h} j ${Math.floor(s % 3600 / 60)} mnt`; };
+function el(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined && text !== null) e.textContent = text; if (cls) e.className = cls; return e; }
+const NS = 'http://www.w3.org/2000/svg';
+function sv(tag, attrs, text) { const e = document.createElementNS(NS, tag); Object.entries(attrs || {}).forEach(([k, v]) => e.setAttribute(k, v)); if (text !== undefined) e.textContent = text; return e; }
+let data = null, topo = null, role = 'viewer';
+
+function renderAlerts() {
+  const a = $('alerts'); a.textContent = '';
+  const act = (data.alerts && data.alerts.active) || [];
+  const crit = act.some((x) => x.level >= 2);
+  a.className = 'alerts' + (act.length ? (crit ? ' bad' : ' warn') : '');
+  a.appendChild(el('b', act.length ? `${act.length} masalah aktif` : 'Tidak ada masalah aktif'));
+  const tg = el('small', '  ·  Telegram: ' + (data.telegram ? 'aktif' : 'belum diaktifkan') + (data.alerts && data.alerts.lastSend && !data.alerts.lastSend.ok ? ' (kirim terakhir gagal: ' + data.alerts.lastSend.error + ')' : ''));
+  a.appendChild(tg);
+  if (act.length) { const ul = el('ul'); act.forEach((x) => { const li = el('li', `${x.group}: ${x.text}`, 'l' + (x.level >= 2 ? 2 : 1)); li.appendChild(el('small', `  (sejak ${fT(x.since)}${x.notified ? ', sudah dikirim' : ''})`)); ul.appendChild(li); }); a.appendChild(ul); }
+}
+
+// ---------- topologi ----------
+const COL = { ok: '#22c55e', warn: '#f59e0b', crit: '#ef4444', none: '#64748b' };
+function drawTopo() {
+  const box = $('topo'); box.textContent = '';
+  if (!topo || !topo.nodes.length) { box.appendChild(el('div', 'Belum ada data.', 'empty')); return; }
+  const N = new Map(topo.nodes.map((n) => [n.id, Object.assign({ kids: [], leaves: [] }, n)]));
+  const E = topo.edges.filter((e) => N.has(e.a) && N.has(e.b));
+  const swIds = topo.nodes.filter((n) => n.type === 'switch').map((n) => n.id);
+  // kedalaman switch: mulai dari switch yang tersambung ke NVR, lalu turun lewat link switch-switch
+  const depth = new Map(), parent = new Map(), q = [];
+  E.forEach((e) => { [[e.a, e.b], [e.b, e.a]].forEach(([x, y]) => { if (N.get(x).type === 'nvr' && N.get(y).type === 'switch' && !depth.has(y)) { depth.set(y, 1); q.push(y); } }); });
+  if (!q.length && swIds.length) { depth.set(swIds[0], 1); q.push(swIds[0]); }
+  while (q.length) {
+    const s = q.shift();
+    E.forEach((e) => { const o = e.a === s ? e.b : e.b === s ? e.a : null; if (o && N.get(o).type === 'switch' && !depth.has(o)) { depth.set(o, depth.get(s) + 1); parent.set(o, s); q.push(o); } });
+  }
+  swIds.forEach((s) => { if (!depth.has(s)) { depth.set(s, 1); } });
+  swIds.forEach((s) => { if (parent.has(s)) N.get(parent.get(s)).kids.push(s); });
+  const owner = new Map();
+  E.forEach((e) => { [[e.a, e.b], [e.b, e.a]].forEach(([x, y]) => { const nx = N.get(x), ny = N.get(y); if (nx.type === 'switch' && ['camera', 'other', 'unknown'].includes(ny.type) && !owner.has(y)) { owner.set(y, x); nx.leaves.push(y); } }); });
+  const maxD = Math.max(1, ...depth.values());
+  const NW = 170, NH = 44, LW = 168, LH = 28, ROW = 36, GAP = 16, CW = 250, X0 = 20;
+  const xOf = (id) => { const t = N.get(id).type; return t === 'nvr' ? X0 : t === 'switch' ? X0 + depth.get(id) * CW : X0 + (maxD + 1) * CW; };
+  let cur = 20; const pos = new Map();
+  function layout(s) {
+    const n = N.get(s), ys = [];
+    n.leaves.forEach((l) => { pos.set(l, { x: xOf(l), y: cur, w: LW, h: LH }); ys.push(cur + LH / 2); cur += ROW; });
+    n.kids.forEach((k) => ys.push(layout(k)));
+    let cy; if (ys.length) cy = ys.reduce((a, b) => a + b, 0) / ys.length; else { cy = cur + NH / 2; cur += NH + 10; }
+    pos.set(s, { x: xOf(s), y: cy - NH / 2, w: NW, h: NH }); cur += GAP / 2; return cy;
+  }
+  const roots = swIds.filter((s) => !parent.has(s)); const rootY = new Map();
+  roots.forEach((s) => rootY.set(s, layout(s)));
+  topo.nodes.filter((n) => n.type === 'nvr').forEach((n) => {
+    const ys = E.filter((e) => (e.a === n.id && roots.includes(e.b)) || (e.b === n.id && roots.includes(e.a))).map((e) => rootY.get(e.a === n.id ? e.b : e.a));
+    let cy; if (ys.length) cy = ys.reduce((a, b) => a + b, 0) / ys.length; else { cy = cur + NH / 2; cur += NH + 10; }
+    pos.set(n.id, { x: X0, y: cy - NH / 2, w: NW, h: NH });
+  });
+  topo.nodes.forEach((n) => { if (!pos.has(n.id)) { pos.set(n.id, { x: xOf(n.id), y: cur, w: n.type === 'switch' || n.type === 'nvr' ? NW : LW, h: n.type === 'switch' || n.type === 'nvr' ? NH : LH }); cur += ROW + 6; } });
+  const W = X0 + (maxD + 1) * CW + LW + 20, H = Math.max(cur + 10, 120);
+  const svg = sv('svg', { width: W, height: H, viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': 'Topologi jaringan' });
+  const g1 = sv('g'), g2 = sv('g'); svg.append(g1, g2);
+  E.forEach((e) => {
+    let a = e.a, b = e.b; if (pos.get(a).x > pos.get(b).x) [a, b] = [b, a];
+    const pa = pos.get(a), pb = pos.get(b), x1 = pa.x + pa.w, y1 = pa.y + pa.h / 2, x2 = pb.x, y2 = pb.y + pb.h / 2, mx = (x1 + x2) / 2;
+    const live = e.up !== false;
+    const p = sv('path', { d: `M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`, fill: 'none', stroke: live ? (e.poe === 'memberi daya' ? '#38bdf8' : '#22c55e') : '#ef4444', 'stroke-width': live && e.poe === 'memberi daya' ? 2.4 : 1.6, 'stroke-dasharray': live ? '' : '5 4', opacity: live ? 0.85 : 1 });
+    p.appendChild(sv('title', {}, `${e.ports.join(' ↔ ')}${live ? ` · link ${e.speed ? e.speed + ' Mbps' : 'aktif'}` : ' · link putus'}${e.poe ? ' · PoE: ' + e.poe : ''}`));
+    g1.appendChild(p);
+    const tx = N.get(b).type === 'camera' || N.get(b).type === 'other' || N.get(b).type === 'unknown' ? x2 - 6 : mx, anchor = tx === x2 - 6 ? 'end' : 'middle', ty = tx === x2 - 6 ? y2 - 4 : (y1 + y2) / 2 - 4;
+    g1.appendChild(sv('text', { x: tx, y: ty, 'text-anchor': anchor, class: 'pl' }, e.ports.join(' / ')));
+  });
+  const trunc = (s, n) => (s.length > n ? s.slice(0, n - 1) + '…' : s);
+  topo.nodes.forEach((n) => {
+    const p = pos.get(n.id), c = COL[n.status] || COL.none, g = sv('g');
+    g.appendChild(sv('rect', { x: p.x, y: p.y, width: p.w, height: p.h, rx: n.type === 'camera' ? 14 : 8, fill: '#12161d', stroke: c, 'stroke-width': 2 }));
+    const big = n.type === 'switch' || n.type === 'nvr';
+    g.appendChild(sv('text', { x: p.x + 10, y: p.y + (big ? 19 : 18), 'font-size': big ? 13 : 12, 'font-weight': big ? 600 : 400 }, (n.type === 'nvr' ? '▣ ' : n.type === 'switch' ? '⇄ ' : '') + trunc(n.label, big ? 22 : 20)));
+    if (big && n.sub) g.appendChild(sv('text', { x: p.x + 10, y: p.y + 35, class: 'sub' }, trunc(n.sub, 30)));
+    g.appendChild(sv('title', {}, `${n.label}${n.sub ? ' · ' + n.sub : ''}`));
+    g2.appendChild(g);
+  });
+  box.appendChild(svg);
+}
+
+// ---------- switch & PoE ----------
+function renderSwitches() {
+  const box = $('sws'); box.textContent = '';
+  if (!data.switches.length) { box.appendChild(el('div', 'Belum ada switch. Admin bisa menambahkannya di Pengaturan → Switch (SNMP).', 'empty')); return; }
+  const hide = $('hide').checked;
+  data.switches.forEach((s) => {
+    const l = s.latest, c = el('div', null, 'card2'); const h = el('h2'); h.appendChild(el('span', s.name));
+    const lvl = !l ? 'none' : l.up ? 'ok' : 'crit';
+    h.appendChild(el('span', !l ? 'belum diperiksa' : l.up ? 'terjangkau' : 'TIDAK TERJANGKAU', 'badge ' + lvl)); c.appendChild(h);
+    const m = el('div', null, 'meta'); const kv = (k, v) => { const d = el('span', k + ': '); d.appendChild(el('b', v)); m.appendChild(d); };
+    kv('Alamat', s.host); if (l) { if (l.name) kv('Nama', l.name); if (l.uptimeSec !== null && !l.stale) kv('Menyala', upt(l.uptimeSec)); kv('Dicek', ago(l.t)); if (l.descr) kv('Model', l.descr); }
+    c.appendChild(m);
+    if (l && !l.up) c.appendChild(el('p', (l.error || '') + (l.ports.length ? ' Menampilkan data terakhir yang diketahui.' : ''), 'down'));
+    if (l && l.poeMain && l.poeMain.w) {
+      const pct = Math.min(100, Math.round(l.poeMain.cons / l.poeMain.w * 100)); const d = el('div', null, 'meta'); const b = el('span', 'Anggaran daya PoE: ');
+      const bar = el('span', null, 'pbar'); const i = el('i'); i.style.width = pct + '%'; if (pct >= 90) i.style.background = '#ef4444'; else if (pct >= 75) i.style.background = '#f59e0b'; bar.appendChild(i); b.appendChild(bar); b.appendChild(el('b', `${l.poeMain.cons} W dari ${l.poeMain.w} W (${pct}%)`)); d.appendChild(b); c.appendChild(d);
+    }
+    if (l && l.ports.length) {
+      const ports = l.ports.filter((p) => !hide || p.up || p.map);
+      const t = el('table'), hr = el('tr'); ['Port', 'Dipetakan ke', 'Link', 'Kecepatan', 'PoE', 'Perangkat terdeteksi'].forEach((x) => hr.appendChild(el('th', x))); t.appendChild(hr);
+      ports.forEach((p) => {
+        const tr = el('tr', null, !p.up && !p.map ? 'dim' : ''); tr.appendChild(el('td', p.name));
+        tr.appendChild(el('td', p.map ? p.map.label || { camera: 'Kamera', nvr: 'NVR', switch: 'Switch', other: 'Perangkat' }[p.map.kind] : (p.alias || '–')));
+        tr.appendChild(el('td', p.up ? 'tersambung' : (p.admin ? 'putus' : 'dimatikan'), p.up ? 'up' : (p.map ? 'down' : '')));
+        tr.appendChild(el('td', p.up && p.speed ? p.speed + ' Mbps' : '–'));
+        tr.appendChild(el('td', p.poe ? p.poe.detText + (p.poe.cls !== null && p.poe.det === 3 ? ` (kelas ${p.poe.cls})` : '') : '–', p.poe && p.poe.det === 3 ? 'pw' : (p.poe && (p.poe.det === 4 || p.poe.det === 6) ? 'down' : '')));
+        tr.appendChild(el('td', p.lldp && p.lldp.sys ? `${p.lldp.sys}${p.lldp.port ? ' · ' + p.lldp.port : ''}` : (p.macs.length ? p.macs.join(', ') + (p.macCount > p.macs.length ? ` (+${p.macCount - p.macs.length})` : '') : '–')));
+        t.appendChild(tr);
+      });
+      const sc = el('div', null, 'scroll'); sc.appendChild(t); c.appendChild(sc);
+      if (!l.hasPoe) c.appendChild(el('p', 'Switch ini tidak melaporkan PoE lewat SNMP standar (POWER-ETHERNET-MIB).', 'note'));
+      else c.appendChild(el('p', 'Daya per port tidak tersedia di SNMP standar; yang ditampilkan status deteksi PoE, kelas, dan total anggaran daya.', 'note'));
+    }
+    box.appendChild(c);
+  });
+}
+
+function renderEvents() {
+  const b = $('evs'); b.textContent = '';
+  if (!data.events.length) { b.appendChild(el('div', 'Belum ada perubahan status port yang tercatat.', 'empty')); return; }
+  const t = el('table'), hr = el('tr'); ['Waktu', 'Switch', 'Port', 'Kejadian'].forEach((x) => hr.appendChild(el('th', x))); t.appendChild(hr);
+  data.events.forEach((e) => {
+    const tr = el('tr'); tr.appendChild(el('td', fT(e.t))); tr.appendChild(el('td', e.swName));
+    tr.appendChild(el('td', e.whole ? '–' : e.port + (e.label ? ` (${e.label})` : '')));
+    tr.appendChild(el('td', e.whole ? 'switch tidak terjangkau' : e.up ? 'tersambung' : 'putus', e.up ? 'up' : 'down')); t.appendChild(tr);
+  });
+  b.appendChild(t);
+}
+
+async function load() {
+  const r = await fetch('/app/api/network'); if (r.status === 401) { location.href = '/login'; return; }
+  data = await r.json();
+  try { const t = await fetch('/app/api/network/topology'); topo = await t.json(); } catch { topo = null; }
+  const times = data.switches.map((s) => s.latest && s.latest.t).filter(Boolean);
+  $('stamp').textContent = times.length ? `Data switch terakhir ${ago(Math.max(...times))} · pengecekan tiap ${data.interval} menit` : `Pengecekan tiap ${data.interval} menit`;
+  renderAlerts(); drawTopo(); renderSwitches(); renderEvents();
+}
+document.querySelectorAll('.tabs button').forEach((b) => { b.onclick = () => { document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b)); ['topo', 'sw', 'ev'].forEach((t) => { $('v-' + t).style.display = t === b.dataset.t ? '' : 'none'; }); try { localStorage.setItem('net-tab', b.dataset.t); } catch {} }; });
+$('hide').onchange = () => data && renderSwitches();
+$('pollNow').onclick = async () => {
+  $('pollNow').disabled = true; $('pm').textContent = 'Memeriksa...';
+  try { const r = await fetch('/app/api/network/poll', { method: 'POST' }); if (!r.ok) throw 0; await load(); $('pm').textContent = ''; } catch { $('pm').textContent = 'Gagal memeriksa'; }
+  $('pollNow').disabled = false;
+};
+(async () => {
+  try { const me = await (await fetch('/app/api/me')).json(); role = me.role; } catch {}
+  if (role === 'admin') { $('pollNow').style.display = ''; $('setLink').style.display = ''; }
+  try { const t = localStorage.getItem('net-tab'); if (t) document.querySelector(`.tabs button[data-t="${t}"]`).click(); } catch {}
+  await load(); setInterval(load, 60000);
+})();
+</script></body></html>
