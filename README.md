@@ -117,6 +117,7 @@ Halaman `/handover` (tautan "Serah terima switch" di halaman Jaringan) membuat b
   - **Verifikasi** menghitung ulang SHA-256 dan membandingkannya dengan catatan; file yang berubah satu byte pun terdeteksi.
   - **Log kustodi** (`custody.jsonl`) mencatat siapa membuat, memverifikasi, mengunduh, atau menghapus; tiap baris memuat hash baris sebelumnya, jadi pengubahan log terdeteksi (tab "Log kustodi" menampilkan status rantai).
   - **Cetak berita acara**: halaman A4 berisi data sumber, hash, dan kolom tanda tangan.
+  - **Klip bersih**: file `.dav` dari NVR berupa blok disk utuh, jadi bisa berisi data lama di awal dan padding di akhir (pemutar menampilkan gambar tanggal lain atau durasi aneh). Setelah unduhan selesai, server otomatis membuat `*_klip.dav`: potongan byte-per-byte hanya dari bingkai dalam rentang waktu rekaman (±15 dtk), dengan SHA-256 sendiri. File mentah tetap disimpan sebagai bukti utama; klip bersih dipakai untuk ditonton dan untuk MP4. Untuk salinan lama ada tombol "Buat klip bersih".
   - **MP4** (opsional): bila `ffmpeg` terpasang di server (`apt install ffmpeg`), tombol "Buat salinan MP4" membuat salinan untuk ditonton, dengan hash sendiri. Bukti utama tetap `.dav`.
 - Di **Pengaturan → Playback & salinan bukti**: izinkan pengguna biasa memutar rekaman (unduh tetap khusus admin) dan batas penyimpanan bukti (default 20 GB). Unduhan ditolak bila batas atau ruang disk tidak cukup.
 - Hanya NVR Dahua. Akun NVR yang dipakai perlu izin playback/backup.

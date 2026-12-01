@@ -589,7 +589,7 @@ async function handler(req, res) {
           if (p === '/app/api/evidence' && !post) return sendJSON(res, 200, { items: playback.list(), storage: playback.storage(), ffmpeg: await playback.hasFfmpeg(), capGB: settings.playback.capGB });
           if (p === '/app/api/evidence/custody') return sendJSON(res, 200, playback.custodyLog(300));
           if (p === '/app/api/evidence/file') {
-            const id = url.searchParams.get('id'), kind = url.searchParams.get('kind') === 'mp4' ? 'mp4' : 'dav';
+            const id = url.searchParams.get('id'), kind = ['mp4', 'clean'].includes(url.searchParams.get('kind')) ? url.searchParams.get('kind') : 'dav';
             const f = playback.idOk(id) ? playback.filePath(id, kind) : null; if (!f) return sendJSON(res, 404, { error: 'File tidak ada' });
             playback.custody('diunduh', id, s.user, ip, { kind, name: f.name }); log(`[bukti] ${s.user} mengunduh ${f.name}`);
             res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': f.size, 'Content-Disposition': `attachment; filename="${f.name}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
@@ -605,6 +605,7 @@ async function handler(req, res) {
             }
             if (!playback.idOk(b.id)) return sendJSON(res, 400, { error: 'ID tidak valid' });
             if (p === '/app/api/evidence/verify') return sendJSON(res, 200, await playback.verify(b.id, s.user, ip));
+            if (p === '/app/api/evidence/clean') return sendJSON(res, 200, await playback.makeClean(b.id, s.user, ip));
             if (p === '/app/api/evidence/mp4') return sendJSON(res, 200, await playback.makeMp4(b.id, s.user, ip));
             if (p === '/app/api/evidence/delete') { playback.remove(b.id, s.user, ip); log(`[bukti] ${s.user} menghapus ${b.id}`); return sendJSON(res, 200, { ok: true }); }
           }

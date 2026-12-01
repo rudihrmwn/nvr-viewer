@@ -30,6 +30,43 @@ const rtspTime = (w) => w.replace(/[-: ]/g, '_');
 const reNvrPath = /^\/mnt\/[A-Za-z0-9_.\-\/\[\]@()+]{1,300}\.dav$/;
 const safePath = (p) => typeof p === 'string' && reNvrPath.test(p) && !p.includes('..') && !p.includes('//');
 
+// ---------- klip bersih: file .dav dari NVR berisi blok disk utuh (data lama di awal, padding di akhir) ----------
+// Pindai bingkai DHAV: header 24 byte ('DHAV', tipe, ..., ukuran @12, waktu terkemas @16). Ambil rentang byte
+// dari bingkai pertama sampai terakhir yang waktunya ada di sekitar rentang rekaman; byte-nya tidak diubah.
+function scanDav(file, loMs, hiMs) {
+  const fd = fs.openSync(file, 'r'), W = 4 * 1024 * 1024, buf = Buffer.alloc(W);
+  const total = fs.fstatSync(fd).size; let pos = 0, first = -1, firstKey = -1, keyT = null, lastEnd = -1, nFrames = 0, tMin = Infinity, tMax = -Infinity;
+  try {
+    while (pos < total - 24) {
+      const n = fs.readSync(fd, buf, 0, W, pos); if (n < 24) break;
+      let i = 0, jumped = false;
+      while (i <= n - 24) {
+        const k = buf.indexOf('DHAV', i); if (k < 0 || k > n - 24) { i = Math.max(i, n - 24 + 1); break; }
+        const size = buf.readUInt32LE(k + 12), d = buf.readUInt32LE(k + 16);
+        const sec = d & 63, mi = (d >> 6) & 63, h = (d >> 12) & 31, day = (d >> 17) & 31, mo = (d >> 22) & 15, y = 2000 + (d >>> 26);
+        if (sec < 60 && mi < 60 && h < 24 && mo >= 1 && mo <= 12 && day >= 1 && day <= 31 && size > 4 && size < 5000000) {
+          const t = Date.UTC(y, mo - 1, day, h, mi, sec), abs = pos + k;
+          if (t >= loMs && t <= hiMs) { if (first < 0) first = abs; if (firstKey < 0 && buf[k + 4] === 0xfd) { firstKey = abs; keyT = t; } // 0xfd = bingkai kunci (I-frame)
+             lastEnd = abs + Math.max(size, 24); nFrames++; tMin = Math.min(tMin, t); tMax = Math.max(tMax, t); }
+          const next = k + Math.max(size, 24);
+          if (next >= n - 24) { pos += next; jumped = true; break; }
+          i = next;
+        } else i = k + 4;
+      }
+      if (!jumped) pos += Math.max(1, Math.min(i, n - 24));
+    }
+  } finally { fs.closeSync(fd); }
+  if (first < 0) return null;
+  return { first, firstKey, keyT: keyT === null ? null : msWall(keyT), end: Math.min(lastEnd, total), nFrames, tMin: msWall(tMin), tMax: msWall(tMax), total };
+}
+function copyRange(src, dst, from, to) {
+  return new Promise((resolve, reject) => {
+    const h = crypto.createHash('sha256'); let n = 0;
+    const tap = new Transform({ transform(c, _e, cb) { h.update(c); n += c.length; cb(null, c); } });
+    pipeline(fs.createReadStream(src, { start: from, end: to - 1 }), tap, fs.createWriteStream(dst, { mode: 0o600 }), (e) => (e ? reject(e) : resolve({ size: n, sha256: h.digest('hex') })));
+  });
+}
+
 function createPlayback({ dataDir, getSettings, getNvr, getMeta, log, g2Port = 1984 }) {
   const evDir = path.join(dataDir, 'evidence'); fs.mkdirSync(evDir, { recursive: true, mode: 0o700 });
   const custodyFile = path.join(evDir, 'custody.jsonl');
@@ -184,9 +221,26 @@ function createPlayback({ dataDir, getSettings, getNvr, getMeta, log, g2Port = 1
       m.saved.size = n; m.saved.sha256 = hash.digest('hex'); m.status = 'selesai'; m.finishedAt = new Date().toISOString();
       writeManifest(id, m); job.state = 'done';
       custody('selesai-salin', id, m.createdBy, m.clientIp, { file: m.saved.name, size: n, sha256: m.saved.sha256 });
+      try { await makeClean(id, m.createdBy, m.clientIp); } catch (e) { log('[bukti] klip bersih ' + id + ': ' + e.message); }
     } catch (e) { fail(e.code === 'ETIMEDOUT' ? 'NVR berhenti mengirim data (timeout)' : (e.code === 'ECONNRESET' || e.message === 'aborted' || e.code === 'ERR_STREAM_PREMATURE_CLOSE') ? `Koneksi ke NVR terputus saat mengunduh (diterima ${job.bytes} byte)` : 'Gagal: ' + (e.message || e.code)); }
   }
 
+  async function makeClean(id, user, ip) {
+    const m = readManifest(id); if (!m || m.status !== 'selesai') throw new Error('Salinan .dav belum selesai');
+    if (m.clean) return { ok: true, already: true };
+    const src = path.join(dirOf(id), m.saved.name), a = wallMs(m.file.start), b = wallMs(m.file.end), tol = 15000;
+    const sc = scanDav(src, a - tol, b + tol);
+    if (!sc) { m.cleanNote = 'Bingkai video dalam rentang waktu tidak ditemukan; klip bersih tidak dibuat'; writeManifest(id, m); throw new Error(m.cleanNote); }
+    const from = sc.firstKey >= 0 ? sc.firstKey : sc.first; // mulai dari bingkai kunci: bingkai P sebelum I-frame pertama tidak bisa didekode pemutar
+    if (from < 4096 && sc.total - sc.end < 4096) { m.cleanNote = 'File asli sudah bersih (tidak ada data di luar rentang)'; writeManifest(id, m); return { ok: true, already: true }; }
+    const name = m.saved.name.replace(/\.dav$/, '') + '_klip.dav', dst = path.join(dirOf(id), name);
+    const r = await copyRange(src, dst, from, sc.end);
+    m.clean = { name, size: r.size, sha256: r.sha256, fromOffset: from, toOffset: sc.end, frames: sc.nFrames, firstFrameTime: sc.keyT || sc.tMin, lastFrameTime: sc.tMax, createdAt: new Date().toISOString(),
+      note: 'Dipotong dari file .dav asli: mulai dari bingkai kunci pertama dalam rentang waktu rekaman sampai bingkai terakhir; byte tidak diubah. File asli tetap barang bukti utama.' };
+    delete m.cleanNote; writeManifest(id, m);
+    custody('klip-bersih', id, user, ip, { size: r.size, sha256: r.sha256, parentSha256: m.saved.sha256, fromOffset: from, toOffset: sc.end });
+    return { ok: true };
+  }
   function hashFile(f, job) {
     return new Promise((resolve, reject) => {
       const h = crypto.createHash('sha256'); let n = 0;
@@ -203,6 +257,7 @@ function createPlayback({ dataDir, getSettings, getNvr, getMeta, log, g2Port = 1
       checks.push({ label, ok: r.sha256 === sha && r.size === size, expected: sha, actual: r.sha256, size: r.size });
     };
     await one('.dav asli', m.saved.name, m.saved.size, m.saved.sha256);
+    if (m.clean) await one('Klip bersih', m.clean.name, m.clean.size, m.clean.sha256);
     if (m.mp4) await one('MP4 turunan', m.mp4.name, m.mp4.size, m.mp4.sha256);
     const ok = checks.every((c) => c.ok);
     custody('verifikasi', id, user, ip, { ok, checks: checks.map((c) => ({ label: c.label, ok: c.ok })) });
@@ -218,7 +273,7 @@ function createPlayback({ dataDir, getSettings, getNvr, getMeta, log, g2Port = 1
     const m = readManifest(id); if (!m || m.status !== 'selesai') throw new Error('Salinan .dav belum selesai');
     if (!(await hasFfmpeg())) throw new Error('ffmpeg belum terpasang di server (apt install ffmpeg)');
     if ([...jobs.values()].some((j) => j.kind === 'mp4' && j.state === 'running')) throw new Error('Masih ada konversi MP4 lain');
-    const src = path.join(dirOf(id), m.saved.name), out = path.join(dirOf(id), m.saved.name.replace(/\.dav$/, '') + '.mp4'), tmp = out + '.part.mp4';
+    const src = path.join(dirOf(id), m.clean ? m.clean.name : m.saved.name), out = path.join(dirOf(id), m.saved.name.replace(/\.dav$/, '') + '.mp4'), tmp = out + '.part.mp4'; // MP4 dibuat dari klip bersih bila ada
     const job = { kind: 'mp4', state: 'running', bytes: 0, total: m.saved.size, error: '', nvrId: 0 }; jobs.set(id, job);
     custody('mulai-mp4', id, user, ip, {});
     const run = (args) => new Promise((resolve) => {
@@ -243,7 +298,7 @@ function createPlayback({ dataDir, getSettings, getNvr, getMeta, log, g2Port = 1
 
   function filePath(id, kind) {
     const m = readManifest(id); if (!m || m.status !== 'selesai') return null;
-    const name = kind === 'mp4' ? (m.mp4 && m.mp4.name) : m.saved.name; if (!name) return null;
+    const name = kind === 'mp4' ? (m.mp4 && m.mp4.name) : kind === 'clean' ? (m.clean && m.clean.name) : m.saved.name; if (!name) return null;
     const f = path.join(dirOf(id), path.basename(name)); return fs.existsSync(f) ? { file: f, name: path.basename(name), size: fs.statSync(f).size } : null;
   }
   function remove(id, user, ip) {
@@ -253,6 +308,6 @@ function createPlayback({ dataDir, getSettings, getNvr, getMeta, log, g2Port = 1
     fs.rmSync(dirOf(id), { recursive: true, force: true }); jobs.delete(id);
   }
 
-  return { listDay, find, startPlay, stopPlay, createEvidence, list, verify, makeMp4, filePath, remove, custody, custodyLog, storage, hasFfmpeg, idOk, readManifest, safePath, cfg };
+  return { makeClean, scanDav, listDay, find, startPlay, stopPlay, createEvidence, list, verify, makeMp4, filePath, remove, custody, custodyLog, storage, hasFfmpeg, idOk, readManifest, safePath, cfg };
 }
 module.exports = { createPlayback };
