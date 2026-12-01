@@ -34,6 +34,21 @@
   .label { position:absolute; left:3px; top:3px; background:rgba(0,0,0,.55); padding:1px 5px; border-radius:4px; font-size:11px; line-height:1.3; pointer-events:none; }
   .zoom { position:absolute; right:3px; top:3px; background:rgba(0,0,0,.65); color:#fff; border:0; border-radius:4px; padding:2px 6px; cursor:pointer; font-size:11px; opacity:0; transition:opacity .15s; }
   .cell:hover .zoom { opacity:1; }
+  .cell.none { display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:12px; }
+  #vm { position:fixed; inset:0; background:rgba(0,0,0,.7); display:none; align-items:center; justify-content:center; z-index:20; padding:12px; } #vm.open { display:flex; }
+  #vm .box { background:var(--panel); border:1px solid var(--line); border-radius:12px; width:min(980px,100%); max-height:100%; overflow:auto; padding:16px; }
+  #vm h2 { margin:0 0 10px; font-size:16px; } #vm label { display:block; font-size:11px; color:var(--muted); margin:0 0 3px; }
+  #vm input[type=text], #vm input[type=number], #vm select { background:#0b0e13; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:5px 8px; font:inherit; font-size:13px; width:100%; }
+  #vm .row { display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end; margin-bottom:10px; } #vm .row > div { flex:1; min-width:120px; } #vm .row > div.s { flex:none; min-width:0; }
+  #vm .two { display:grid; grid-template-columns:minmax(0,1fr) 250px; gap:14px; } @media (max-width:760px) { #vm .two { grid-template-columns:1fr; } }
+  #vpv { display:grid; gap:3px; background:#000; border:1px solid var(--line); border-radius:8px; padding:3px; aspect-ratio:16/9; width:100%; }
+  #vpv .sq { background:#11151c; border:1px dashed #2a303b; border-radius:4px; color:#4b5563; cursor:pointer; font-size:16px; padding:0; min-width:0; min-height:0; } #vpv .sq:hover { border-color:var(--accent); color:var(--accent); }
+  #vpv .pc { background:#1d2a44; border:1px solid #2f4a7a; border-radius:4px; color:#dbe7ff; font-size:11px; cursor:pointer; overflow:hidden; padding:3px 5px; text-align:left; min-width:0; min-height:0; display:flex; flex-direction:column; justify-content:space-between; }
+  #vpv .pc.sel { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent) inset; } #vpv .pc.nocam { color:#9ca3af; background:#171c27; } #vpv .pc small { color:#8aa0c8; }
+  #vm .panel { border:1px solid var(--line); border-radius:8px; padding:10px; font-size:13px; } #vm .panel .none { color:var(--muted); font-size:12px; }
+  #vm .stp { display:flex; align-items:center; gap:6px; margin:6px 0; } #vm .stp b { min-width:28px; text-align:center; }
+  #vm .acts { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; align-items:center; } #vm .acts .sp { flex:1; }
+  #vm .msg { font-size:12px; } #vm .msg.err { color:#ef4444; } .btn.pri { background:var(--accent); border-color:var(--accent); color:#fff; } .btn.dng { border-color:#7f1d1d; color:#fca5a5; }
   #empty { display:none; padding:40px; text-align:center; color:var(--muted); }
   #modal { position:fixed; inset:0; background:rgba(0,0,0,.95); display:none; flex-direction:column; z-index:10; }
   #modal.open { display:flex; } #modal .bar { display:flex; justify-content:space-between; align-items:center; padding:8px 12px; font-size:14px; }
@@ -43,6 +58,7 @@
   <h1>CCTV Monitor</h1>
   <select class="btn" id="nvrSel" style="display:none" title="Pilih NVR"></select>
   <div class="seg" id="nSeg"></div>
+  <select class="btn" id="viewSel" title="View tersimpan (layout kustom)"><option value="">View: standar</option></select><button class="btn" id="viewNew" title="Buat view baru">＋ View</button><button class="btn" id="viewEdit" title="Ubah view ini" style="display:none">Ubah</button>
   <button class="btn" id="prev" title="Halaman sebelumnya (←)">◀</button><span class="pginfo" id="pginfo"></span><button class="btn" id="next" title="Halaman berikutnya (→)">▶</button>
   <span class="sp"></span>
   <span class="clock" id="clock"></span>
@@ -55,12 +71,24 @@
   <button class="btn" id="outBtn">Keluar</button>
 </header>
 <div id="wrap"><aside id="side" class="min"><div class="sh"><button class="tg" id="sideTg" title="Daftar kamera (B)">»</button><span class="t">Kamera</span></div><input id="sideQ" type="search" placeholder="Cari kamera..." autocomplete="off"><div id="sideList"></div></aside><main id="grid"></main></div><div id="empty">Tidak ada kamera. Atur NVR dan jumlah channel di Pengaturan.</div>
+<div id="vm"><div class="box">
+  <h2 id="vmTitle">View baru</h2>
+  <div class="row"><div><label for="vName">Nama view</label><input type="text" id="vName" maxlength="40" autocomplete="off"></div>
+    <div><label for="vPreset">Layout awal</label><select id="vPreset"></select></div>
+    <div class="s" style="width:84px"><label for="vCols">Kolom</label><input type="number" id="vCols" min="1" max="12"></div>
+    <div class="s" style="width:84px"><label for="vRows">Baris</label><input type="number" id="vRows" min="1" max="12"></div>
+    <div class="s"><button class="btn" id="vAuto" title="Isi kotak kosong dengan kamera yang belum dipakai">Isi otomatis</button></div></div>
+  <div class="two"><div><div id="vpv"></div><div style="font-size:11px;color:var(--muted);margin-top:6px">Klik <b>+</b> untuk menambah kotak, klik kotak untuk memilih kamera dan mengubah ukurannya.</div></div>
+    <div class="panel" id="vPanel"></div></div>
+  <label class="chk" id="vShareL" style="display:none;margin-top:10px;font-size:13px;color:var(--text)"><input type="checkbox" id="vShare" style="margin-right:6px">Bagikan ke semua pengguna</label>
+  <div class="acts"><button class="btn pri" id="vSave">Simpan</button><button class="btn" id="vSaveAs" style="display:none">Simpan sebagai baru</button><button class="btn dng" id="vDel" style="display:none">Hapus view</button><span class="msg" id="vMsg"></span><span class="sp"></span><button class="btn" id="vCancel">Batal</button></div>
+</div></div>
 <div id="modal"><div class="bar"><strong id="mTitle"></strong><span><button class="btn" id="mSnap" title="Simpan gambar saat ini (PNG)">Ambil gambar</button> <button class="btn" id="mClose">Tutup ✕</button></span></div><iframe id="mFrame" allowfullscreen></iframe></div>
 <script>
 const $ = (id) => document.getElementById(id);
 const DEFAULT_N = 5, MODE = 'webrtc,mse,hls,mjpeg';
 const src = (s, ui = 0) => `cam.html?src=${encodeURIComponent(s)}&mode=${MODE}&ui=${ui}`; // cam.html: pemutar sendiri tanpa pesan error
-let CAMERAS = [], N = DEFAULT_N, page = 0, NVRS = [], VIEW = 'zero', SINGLE = null, ALL = []; // tampilan bawaan: Zero channel 1 layar (bila ada)
+let CAMERAS = [], N = DEFAULT_N, page = 0, NVRS = [], VIEW = 'zero', SINGLE = null, ALL = [], VIEWS = [], CURV = null, WANT_VIEW = null, LOOK = new Map(); // tampilan bawaan: Zero channel 1 layar (bila ada)
 function pickCameras() {
   const v = $('nvrSel').value;
   CAMERAS = v === 'all' || !v
@@ -96,9 +124,18 @@ function renderZero() {
   [...$('nSeg').children].forEach((b) => b.classList.toggle('on', b.dataset.n === 'zero'));
 }
 // ----- sidebar nama channel: klik = tampil 1x1 -----
-function buildAll() { ALL = NVRS.flatMap((x) => x.cameras.map((c) => Object.assign({}, c, { group: x.name, name: c.name }))); }
+function buildAll() {
+  ALL = NVRS.flatMap((x) => x.cameras.map((c) => Object.assign({}, c, { group: x.name, name: c.name })));
+  LOOK = new Map(); ALL.forEach((c) => LOOK.set(c.id, c));
+  NVRS.forEach((x) => { if (x.zero) LOOK.set(x.zero.id, Object.assign({}, x.zero, { group: x.name, name: 'Zero channel' })); });
+}
 function drawSide() {
   const box = $('sideList'), q = $('sideQ').value.trim().toLowerCase(); box.innerHTML = ''; let any = false;
+  if (VIEWS.length && !q) {
+    const h = document.createElement('h3'); h.textContent = 'View'; box.appendChild(h);
+    VIEWS.forEach((v) => { const b = document.createElement('button'); b.className = 'it' + (VIEW === 'view' && CURV && CURV.id === v.id ? ' on' : ''); b.textContent = v.name + (v.shared && !v.mine ? ' (bersama)' : ''); b.onclick = () => showView(v.id); box.appendChild(b); });
+    const h2 = document.createElement('h3'); h2.textContent = 'Kamera'; box.appendChild(h2);
+  }
   NVRS.forEach((x) => {
     const list = x.cameras.filter((c) => !q || c.name.toLowerCase().includes(q) || x.name.toLowerCase().includes(q)); if (!list.length) return; any = true;
     if (NVRS.length > 1) { const h = document.createElement('h3'); h.textContent = x.name; box.appendChild(h); }
@@ -121,6 +158,8 @@ function setSide(open) { $('side').classList.toggle('min', !open); $('sideTg').t
 $('sideTg').onclick = () => setSide($('side').classList.contains('min'));
 $('sideQ').oninput = drawSide;
 function render() {
+  syncViewUi();
+  if (VIEW === 'view' && CURV) return renderView();
   if (VIEW === 'single' && SINGLE) return renderSingle();
   drawSide();
   if (zeroOn()) return renderZero();
@@ -143,6 +182,7 @@ function render() {
   try { localStorage.setItem('n', N); } catch {}
 }
 function go(d) {
+  if (VIEW === 'view' && CURV) { const i = VIEWS.findIndex((v) => v.id === CURV.id) + d; if (i >= 0 && i < VIEWS.length) showView(VIEWS[i].id); return; }
   if (VIEW === 'single' && SINGLE) { const i = ALL.findIndex((x) => x.id === SINGLE.id) + d; if (i >= 0 && i < ALL.length) showSingle(ALL[i]); return; }
   if (zeroOn()) return; const p = page + d; if (p >= 0 && p < pages()) { page = p; render(); } }
 $('prev').onclick = () => go(-1); $('next').onclick = () => go(1);
@@ -150,11 +190,157 @@ $('prev').onclick = () => go(-1); $('next').onclick = () => go(1);
   const b = document.createElement('button'); b.textContent = `${n}x${n}`; b.dataset.n = n;
   b.onclick = () => { N = n; VIEW = 'grid'; try { localStorage.setItem('view', 'grid'); } catch {} page = 0; render(); }; $('nSeg').appendChild(b);
 });
-try { N = +localStorage.getItem('n') || DEFAULT_N; VIEW = localStorage.getItem('view') === 'grid' ? 'grid' : 'zero'; } catch {}
+try { N = +localStorage.getItem('n') || DEFAULT_N; const sv = localStorage.getItem('view') || ''; VIEW = sv === 'grid' ? 'grid' : 'zero'; if (/^view:\d+$/.test(sv)) WANT_VIEW = +sv.slice(5); } catch {}
 function addZeroButton() {
   const b = document.createElement('button'); b.textContent = 'Zero channel'; b.dataset.n = 'zero'; b.title = 'Gambar gabungan semua kamera dari NVR (1 layar)';
   b.onclick = () => { VIEW = 'zero'; try { localStorage.setItem('view', 'zero'); } catch {} render(); }; $('nSeg').insertBefore(b, $('nSeg').firstChild);
 }
+
+// ================= View tersimpan =================
+const camLabel = (c) => (NVRS.length > 1 && c.group ? c.group + ' · ' : '') + c.name;
+function syncViewUi() {
+  const sel = $('viewSel'); sel.value = VIEW === 'view' && CURV ? String(CURV.id) : '';
+  $('viewEdit').style.display = VIEW === 'view' && CURV ? '' : 'none';
+  if (VIEW !== 'view') { $('grid').style.removeProperty('grid-template-columns'); }
+}
+function fillViewSel() {
+  const sel = $('viewSel'); sel.innerHTML = ''; sel.add(new Option('View: standar', ''));
+  VIEWS.forEach((v) => sel.add(new Option(v.name + (v.shared && !v.mine ? ' (bersama)' : ''), String(v.id)))); sel.style.display = '';
+}
+async function loadViews() {
+  try { VIEWS = (await (await api('/app/api/views')).json()).views || []; } catch { VIEWS = []; }
+  VIEWS.sort((a, b) => a.name.localeCompare(b.name, 'id')); fillViewSel();
+  if (CURV) CURV = VIEWS.find((v) => v.id === CURV.id) || null;
+  if (VIEW === 'view' && !CURV) VIEW = 'zero';
+}
+function showView(id) {
+  const v = VIEWS.find((x) => x.id === id); if (!v) return;
+  CURV = v; VIEW = 'view'; try { localStorage.setItem('view', 'view:' + id); } catch {} render();
+}
+$('viewSel').onchange = () => {
+  const v = $('viewSel').value;
+  if (v) return showView(+v);
+  VIEW = zeroList().length ? 'zero' : 'grid'; try { localStorage.setItem('view', VIEW); } catch {} render();
+};
+function renderView() {
+  const v = CURV, g = $('grid'); g.innerHTML = ''; $('empty').style.display = 'none';
+  g.style.setProperty('--c', v.cols); g.style.setProperty('--r', v.rows);
+  v.cells.forEach((cell) => {
+    const c = cell.cam ? LOOK.get(cell.cam) : null, d = document.createElement('div');
+    d.style.gridColumn = `${cell.x + 1} / span ${cell.w}`; d.style.gridRow = `${cell.y + 1} / span ${cell.h}`;
+    if (!c) { d.className = 'cell none'; d.textContent = cell.cam ? 'Kamera tidak ditemukan' : ''; g.appendChild(d); return; }
+    d.className = 'cell';
+    const big = (cell.w * cell.h) / (v.cols * v.rows) >= 0.2; // kotak besar memakai stream utama (resolusi penuh)
+    const f = document.createElement('iframe'); f.src = src(big ? (c.hd || c.id) : c.id); f.allow = 'autoplay; fullscreen';
+    const l = document.createElement('span'); l.className = 'label'; l.textContent = camLabel(c);
+    const z = document.createElement('button'); z.className = 'zoom'; z.textContent = 'Perbesar'; z.onclick = () => openModal(c);
+    d.append(f, l, z); d.ondblclick = () => openModal(c); g.appendChild(d);
+  });
+  const i = VIEWS.findIndex((x) => x.id === v.id); $('pginfo').textContent = `View: ${v.name} (${i + 1}/${VIEWS.length})`; $('prev').disabled = i <= 0; $('next').disabled = i >= VIEWS.length - 1;
+  [...$('nSeg').children].forEach((b) => b.classList.remove('on')); drawSide();
+}
+
+// ----- editor -----
+const PRESETS = {
+  '': ['Pilih layout...'],
+  g11: ['1 x 1', () => gridP(1, 1)], g21: ['2 x 1', () => gridP(2, 1)], g12: ['1 x 2', () => gridP(1, 2)], g22: ['2 x 2', () => gridP(2, 2)], g32: ['3 x 2', () => gridP(3, 2)],
+  g33: ['3 x 3', () => gridP(3, 3)], g43: ['4 x 3', () => gridP(4, 3)], g44: ['4 x 4', () => gridP(4, 4)], g54: ['5 x 4', () => gridP(5, 4)],
+  b15: ['1 besar + 5 kecil', () => bigP(3, 3, [[0, 0, 2, 2]])], b17: ['1 besar + 7 kecil', () => bigP(4, 4, [[0, 0, 3, 3]])],
+  b112: ['1 besar + 12 kecil', () => bigP(4, 4, [[0, 0, 2, 2]])], b28: ['2 besar + 8 kecil', () => bigP(4, 4, [[0, 0, 2, 2], [2, 0, 2, 2]])],
+  b26: ['2 besar + 6 kecil', () => bigP(4, 3, [[0, 0, 2, 2], [2, 0, 2, 2]])], blank: ['Kosong (atur sendiri)', () => ({ cols: 4, rows: 3, cells: [] })],
+};
+function gridP(cols, rows) { const cells = []; for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) cells.push({ x, y, w: 1, h: 1, cam: null }); return { cols, rows, cells }; }
+function bigP(cols, rows, bigs) {
+  const cells = bigs.map(([x, y, w, h]) => ({ x, y, w, h, cam: null })), used = new Set();
+  bigs.forEach(([x, y, w, h]) => { for (let i = x; i < x + w; i++) for (let j = y; j < y + h; j++) used.add(j * 16 + i); });
+  for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (!used.has(y * 16 + x)) cells.push({ x, y, w: 1, h: 1, cam: null });
+  return { cols, rows, cells };
+}
+let ED = null, MEIN = null;
+const occ = (skip) => { const m = new Map(); ED.cells.forEach((c, i) => { if (i === skip) return; for (let a = c.x; a < c.x + c.w; a++) for (let b = c.y; b < c.y + c.h; b++) m.set(b * 16 + a, i); }); return m; };
+function vmsg(t, ok) { $('vMsg').textContent = t || ''; $('vMsg').className = 'msg' + (ok ? '' : ' err'); }
+function openEditor(v) {
+  ED = v ? JSON.parse(JSON.stringify(v)) : { id: null, name: '', cols: 3, rows: 3, cells: gridP(3, 3).cells, shared: false, sel: -1 };
+  ED.sel = -1; $('vmTitle').textContent = v ? 'Ubah view' : 'View baru'; $('vName').value = ED.name; $('vCols').value = ED.cols; $('vRows').value = ED.rows;
+  $('vShare').checked = !!ED.shared; $('vShareL').style.display = MEIN && MEIN.role === 'admin' ? '' : 'none';
+  $('vDel').style.display = v && v.canEdit ? '' : 'none'; $('vSaveAs').style.display = v ? '' : 'none'; $('vSave').style.display = !v || v.canEdit ? '' : 'none';
+  $('vPreset').value = ''; vmsg(''); edDraw(); $('vm').classList.add('open'); $('vName').focus();
+}
+function camOptions(selVal) {
+  const sel = document.createElement('select'); sel.add(new Option('(kosong)', ''));
+  NVRS.forEach((x) => {
+    const g = document.createElement('optgroup'); g.label = x.name;
+    if (x.zero) g.appendChild(new Option('Zero channel', x.zero.id));
+    x.cameras.forEach((c) => g.appendChild(new Option(c.name, c.id))); sel.appendChild(g);
+  });
+  sel.value = selVal || ''; return sel;
+}
+function edDraw() {
+  const pv = $('vpv'); pv.innerHTML = ''; pv.style.gridTemplateColumns = `repeat(${ED.cols},minmax(0,1fr))`; pv.style.gridTemplateRows = `repeat(${ED.rows},minmax(0,1fr))`;
+  const m = occ(-1);
+  for (let y = 0; y < ED.rows; y++) for (let x = 0; x < ED.cols; x++) if (!m.has(y * 16 + x)) {
+    const b = document.createElement('button'); b.className = 'sq'; b.textContent = '+'; b.title = 'Tambah kotak'; b.style.gridColumn = x + 1; b.style.gridRow = y + 1;
+    b.onclick = () => { ED.cells.push({ x, y, w: 1, h: 1, cam: null }); ED.sel = ED.cells.length - 1; edDraw(); }; pv.appendChild(b);
+  }
+  ED.cells.forEach((c, i) => {
+    const b = document.createElement('div'); b.className = 'pc' + (i === ED.sel ? ' sel' : '') + (c.cam ? '' : ' nocam'); b.style.gridColumn = `${c.x + 1} / span ${c.w}`; b.style.gridRow = `${c.y + 1} / span ${c.h}`;
+    const cam = c.cam ? LOOK.get(c.cam) : null; const t = document.createElement('span'); t.textContent = c.cam ? (cam ? cam.name : c.cam + ' (hilang)') : 'kosong';
+    const sm = document.createElement('small'); sm.textContent = `${c.w}x${c.h}`; b.append(t, sm); b.onclick = () => { ED.sel = i; edDraw(); }; pv.appendChild(b);
+  });
+  edPanel();
+}
+function edPanel() {
+  const P = $('vPanel'); P.innerHTML = '';
+  const c = ED.cells[ED.sel];
+  if (!c) { const n = document.createElement('div'); n.className = 'none'; n.textContent = `${ED.cells.length} kotak. Pilih sebuah kotak untuk mengatur kamera dan ukurannya.`; P.appendChild(n); return; }
+  const l = document.createElement('label'); l.textContent = 'Kamera di kotak ini'; P.appendChild(l);
+  const sel = camOptions(c.cam); sel.onchange = () => { c.cam = sel.value || null; edDraw(); }; P.appendChild(sel);
+  const mk = (label, key, max) => {
+    const r = document.createElement('div'); r.className = 'stp'; const t = document.createElement('span'); t.textContent = label; t.style.minWidth = '56px';
+    const m = document.createElement('button'); m.className = 'btn'; m.textContent = '−'; const v = document.createElement('b'); v.textContent = c[key]; const p = document.createElement('button'); p.className = 'btn'; p.textContent = '+';
+    const tryset = (n) => { if (n < 1) return; const old = c[key]; c[key] = n; const o = occ(ED.sel); let ok = c.x + c.w <= ED.cols && c.y + c.h <= ED.rows;
+      for (let a = c.x; ok && a < c.x + c.w; a++) for (let b = c.y; ok && b < c.y + c.h; b++) if (o.has(b * 16 + a)) ok = false;
+      if (!ok) { c[key] = old; vmsg('Tidak muat: ruang itu sudah dipakai kotak lain atau keluar grid', false); return; } vmsg(''); edDraw(); };
+    m.onclick = () => tryset(c[key] - 1); p.onclick = () => tryset(c[key] + 1); r.append(t, m, v, p); P.appendChild(r);
+  };
+  mk('Lebar', 'w'); mk('Tinggi', 'h');
+  const d = document.createElement('button'); d.className = 'btn dng'; d.textContent = 'Hapus kotak'; d.style.marginTop = '8px'; d.onclick = () => { ED.cells.splice(ED.sel, 1); ED.sel = -1; edDraw(); }; P.appendChild(d);
+}
+function edResize() {
+  const c = Math.max(1, Math.min(12, Math.round(+$('vCols').value) || 1)), r = Math.max(1, Math.min(12, Math.round(+$('vRows').value) || 1));
+  const keep = ED.cells.filter((x) => x.x + x.w <= c && x.y + x.h <= r); if (keep.length < ED.cells.length) vmsg(`${ED.cells.length - keep.length} kotak di luar grid dihapus`, false); else vmsg('');
+  ED.cols = c; ED.rows = r; ED.cells = keep; ED.sel = -1; $('vCols').value = c; $('vRows').value = r; edDraw();
+}
+$('vCols').onchange = edResize; $('vRows').onchange = edResize;
+Object.entries(PRESETS).forEach(([k, v]) => $('vPreset').add(new Option(v[0], k)));
+$('vPreset').onchange = () => {
+  const k = $('vPreset').value; if (!k) return; const keepCams = ED.cells.filter((c) => c.cam).map((c) => c.cam), p = PRESETS[k][1]();
+  p.cells.forEach((c, i) => { c.cam = keepCams[i] || null; }); ED.cols = p.cols; ED.rows = p.rows; ED.cells = p.cells; ED.sel = -1; $('vCols').value = p.cols; $('vRows').value = p.rows; vmsg(''); edDraw();
+};
+$('vAuto').onclick = () => {
+  const used = new Set(ED.cells.filter((c) => c.cam).map((c) => c.cam)), pool = ALL.filter((c) => !used.has(c.id)); let n = 0;
+  ED.cells.forEach((c) => { if (!c.cam && pool.length) { c.cam = pool.shift().id; n++; } }); vmsg(n ? `${n} kotak diisi` : 'Tidak ada kamera tersisa', !!n); edDraw();
+};
+async function edSave(asNew) {
+  const name = $('vName').value.trim(); if (!name) return vmsg('Isi nama view', false);
+  if (!ED.cells.length) return vmsg('Tambahkan minimal satu kotak', false);
+  vmsg('Menyimpan...', true);
+  const body = { id: asNew ? null : ED.id, name, cols: ED.cols, rows: ED.rows, shared: $('vShare').checked, cells: ED.cells.map((c) => ({ x: c.x, y: c.y, w: c.w, h: c.h, cam: c.cam })) };
+  const r = await api('/app/api/views/save', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) }), d = await r.json().catch(() => ({}));
+  if (!r.ok) return vmsg(d.error || 'Gagal menyimpan', false);
+  await loadViews(); $('vm').classList.remove('open'); showView(d.id);
+}
+$('vSave').onclick = () => edSave(false); $('vSaveAs').onclick = () => edSave(true);
+$('vDel').onclick = async () => {
+  if (!ED.id || !confirm(`Hapus view "${ED.name}"?`)) return;
+  const r = await api('/app/api/views/delete', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: ED.id }) });
+  if (!r.ok) return vmsg((await r.json().catch(() => ({}))).error || 'Gagal menghapus', false);
+  await loadViews(); $('vm').classList.remove('open'); if (VIEW !== 'view') { VIEW = zeroList().length ? 'zero' : 'grid'; } render();
+};
+$('vCancel').onclick = () => $('vm').classList.remove('open');
+$('vm').addEventListener('mousedown', (e) => { if (e.target === $('vm')) $('vm').classList.remove('open'); });
+$('viewNew').onclick = () => openEditor(null);
+$('viewEdit').onclick = () => { if (CURV) openEditor(CURV); };
 
 function openModal(c) { $('mTitle').textContent = c.name; $('mFrame').src = src(c.hd || c.id, 1); $('modal').classList.add('open'); }
 function closeModal() { $('modal').classList.remove('open'); $('mFrame').src = 'about:blank'; }
@@ -178,6 +364,7 @@ $('fsBtn').onclick = toggleFs;
 $('outBtn').onclick = async () => { await fetch('/app/api/logout', { method: 'POST' }); location.href = '/login'; };
 document.addEventListener('keydown', (e) => {
   if (e.target && e.target.tagName === 'INPUT') { if (e.key === 'Escape') { e.target.blur(); } return; }
+  if ($('vm').classList.contains('open')) { if (e.key === 'Escape') $('vm').classList.remove('open'); return; }
   if (e.key === 'Escape') closeModal(); else if (e.key.toLowerCase() === 'b') setSide($('side').classList.contains('min')); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1);
   else if (e.key.toLowerCase() === 'f') toggleFs();
 });
@@ -187,7 +374,7 @@ setInterval(() => api('/app/api/me').catch(() => {}), 300000);
 
 (async () => {
   const me = await (await api('/app/api/me')).json();
-  $('who').textContent = me.user; if (me.role === 'admin') $('setBtn').style.display = '';
+  MEIN = me; $('who').textContent = me.user; if (me.role === 'admin') $('setBtn').style.display = '';
   if (me.role === 'admin') $('pbBtn').style.display = ''; else fetch('/app/api/playback/config').then((r) => r.json()).then((c) => { if (c.viewers) $('pbBtn').style.display = ''; }).catch(() => {});
   NVRS = (await (await api('/app/api/cameras')).json()).nvrs;
   const sel = $('nvrSel');
@@ -198,6 +385,8 @@ setInterval(() => api('/app/api/me').catch(() => {}), 300000);
     try { const saved = localStorage.getItem('nvr'); if (saved && [...sel.options].some((o) => o.value === saved)) sel.value = saved; } catch {}
   }
   if (NVRS.some((x) => x.zero)) addZeroButton();
-  buildAll(); pickCameras(); render();
+  buildAll(); pickCameras(); await loadViews();
+  if (WANT_VIEW !== null) { const v = VIEWS.find((x) => x.id === WANT_VIEW); if (v) { CURV = v; VIEW = 'view'; } }
+  render();
 })();
 </script></body></html>

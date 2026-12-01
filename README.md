@@ -106,6 +106,10 @@ Kamera langsung ikut dipantau (centang **Pantau**): dicek tiap interval pemantau
 
 Di halaman kamera ada sidebar nama channel di sisi kiri, **tersembunyi (minimize) secara bawaan**. Buka dengan tombol `»` atau tekan **B**. Isinya semua kamera, dikelompokkan per NVR (termasuk "Kamera langsung"), dengan kolom cari. Klik nama kamera untuk menampilkannya **1x1** dengan stream utama; tombol ◀ ▶ atau tombol panah kiri/kanan pindah ke kamera sebelumnya/berikutnya. Tombol Zero channel atau 1x1…6x6 mengembalikan tampilan grid.
 
+## View (layout kustom)
+
+Di header halaman kamera: pilih view tersimpan, **＋ View** untuk membuat baru, **Ubah** untuk mengedit view yang sedang tampil. Di editor: pilih layout awal (1x1 s/d 5x4, "1 besar + N kecil", dsb.) atau mulai dari kosong, atur jumlah kolom/baris (maks 12), klik **+** untuk menambah kotak, klik kotak untuk memilih kamera (termasuk Zero channel dan kamera langsung) dan mengubah lebar/tinggi kotak, **Isi otomatis** untuk mengisi kotak kosong. Kotak besar (>= 20% layar) memakai stream utama. View bisa dihapus lewat **Hapus view**; **Simpan sebagai baru** menggandakan. Admin bisa membagikan view ke semua pengguna; pengguna lain hanya melihat. Disimpan di `data/views.json`. Dari sidebar, bagian "View" membuka view; panah ◀ ▶ berpindah antar view.
+
 ## Berita acara serah terima switch
 
 Halaman `/handover` (tautan "Serah terima switch" di halaman Jaringan) membuat berita acara A4 per switch dari data SNMP terakhir: identitas switch, uptime, ringkasan port dan beban PoE, tabel port (perangkat/kamera tujuan beserta status rekamnya di NVR, link, kecepatan, status dan kelas PoE, tetangga LLDP, error), kolom centang "Cek" dan "Catatan" untuk pemeriksaan fisik, daftar temuan otomatis (port putus, gangguan PoE, kamera offline atau tidak merekam), dan tanda tangan Penyerah/Penerima/Mengetahui. Judul proyek, lokasi, tanggal, dan nama penandatangan diisi di bilah atas. Cetak lewat tombol **Cetak / Simpan PDF**. Port yang tampil adalah yang terpetakan atau aktif; centang "Tampilkan semua port" untuk semuanya.

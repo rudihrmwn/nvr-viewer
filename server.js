@@ -23,6 +23,7 @@ fs.mkdirSync(DATA, { recursive: true });
 const FILES = {
   users: path.join(DATA, 'users.json'),
   settings: path.join(DATA, 'settings.json'),
+  views: path.join(DATA, 'views.json'),
   go2rtc: path.join(DATA, 'go2rtc.json'),
   cert: path.join(DATA, 'cert.pem'),
   key: path.join(DATA, 'key.pem'),
@@ -347,6 +348,27 @@ function cleanCams(b) {
   return { cams: out };
 }
 
+// ---------- view tersimpan (layout kustom: kotak berukuran bebas di grid kolom x baris) ----------
+let viewStore = readJSON(FILES.views, { views: [] }); if (!Array.isArray(viewStore.views)) viewStore = { views: [] };
+const saveViews = () => { writeJSON(FILES.views, viewStore); try { fs.chmodSync(FILES.views, 0o600); } catch {} };
+const reCam = /^[A-Za-z0-9_]{1,40}$/;
+function cleanView(b, user, admin) {
+  if (!b || typeof b !== 'object') return { error: 'Data tidak valid' };
+  const name = typeof b.name === 'string' ? b.name.trim() : '';
+  if (!name || name.length > 40) return { error: 'Nama view wajib diisi (maksimal 40 karakter)' };
+  const cols = b.cols, rows = b.rows;
+  if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || cols > 12 || rows < 1 || rows > 12) return { error: 'Kolom dan baris harus 1 sampai 12' };
+  if (!Array.isArray(b.cells) || b.cells.length > 64) return { error: 'Jumlah kotak maksimal 64' };
+  const taken = new Set(), cells = [];
+  for (const c of b.cells) {
+    if (!c || ![c.x, c.y, c.w, c.h].every(Number.isInteger) || c.x < 0 || c.y < 0 || c.w < 1 || c.h < 1 || c.x + c.w > cols || c.y + c.h > rows) return { error: 'Ada kotak yang keluar dari grid' };
+    if (c.cam !== null && c.cam !== undefined && !(typeof c.cam === 'string' && reCam.test(c.cam))) return { error: 'Kode kamera tidak valid' };
+    for (let i = c.x; i < c.x + c.w; i++) for (let j = c.y; j < c.y + c.h; j++) { const k = j * 16 + i; if (taken.has(k)) return { error: 'Ada kotak yang saling menumpuk' }; taken.add(k); }
+    cells.push({ x: c.x, y: c.y, w: c.w, h: c.h, cam: c.cam || null });
+  }
+  return { view: { name, cols, rows, cells, shared: admin && b.shared === true } };
+}
+
 const reToken = /^\d{5,15}:[A-Za-z0-9_-]{30,60}$/, reChat = /^(-?\d{3,20}|@[A-Za-z0-9_]{5,32})$/;
 function cleanNetwork(b) {
   if (!b || !Array.isArray(b.switches) || b.switches.length > 16) return { error: 'Jumlah switch maksimal 16' };
@@ -611,6 +633,30 @@ async function handler(req, res) {
           }
         } catch (e) { return sendJSON(res, 400, { error: e.message }); }
         return sendJSON(res, 404, { error: 'tidak ditemukan' });
+      }
+      if (p === '/app/api/views' && !post) {
+        const vis = viewStore.views.filter((v) => v.owner === s.user || v.shared);
+        return sendJSON(res, 200, { views: vis.map((v) => Object.assign({}, v, { mine: v.owner === s.user, canEdit: v.owner === s.user || admin })) });
+      }
+      if (p === '/app/api/views/save' && post) {
+        const b = await readBody(req), c = cleanView(b, s.user, admin); if (c.error) return sendJSON(res, 400, { error: c.error });
+        const old = Number.isInteger(b.id) ? viewStore.views.find((v) => v.id === b.id) : null;
+        if (old && old.owner !== s.user && !admin) return sendJSON(res, 403, { error: 'Bukan view Anda' });
+        const owner = old ? old.owner : s.user;
+        if (viewStore.views.some((v) => v.owner === owner && v.id !== (old && old.id) && v.name.toLowerCase() === c.view.name.toLowerCase())) return sendJSON(res, 400, { error: 'Nama view sudah dipakai' });
+        if (!old && viewStore.views.filter((v) => v.owner === owner).length >= 30) return sendJSON(res, 400, { error: 'Maksimal 30 view per pengguna' });
+        const id = old ? old.id : Math.max(0, ...viewStore.views.map((v) => v.id)) + 1;
+        const nv = Object.assign({ id, owner }, c.view);
+        if (old) viewStore.views[viewStore.views.indexOf(old)] = nv; else viewStore.views.push(nv);
+        saveViews(); log(`[view] ${s.user} menyimpan view "${nv.name}"`);
+        return sendJSON(res, 200, { ok: true, id });
+      }
+      if (p === '/app/api/views/delete' && post) {
+        const b = await readBody(req), old = viewStore.views.find((v) => v.id === b.id);
+        if (!old) return sendJSON(res, 404, { error: 'View tidak ditemukan' });
+        if (old.owner !== s.user && !admin) return sendJSON(res, 403, { error: 'Bukan view Anda' });
+        viewStore.views = viewStore.views.filter((v) => v !== old); saveViews(); log(`[view] ${s.user} menghapus view "${old.name}"`);
+        return sendJSON(res, 200, { ok: true });
       }
       if (p === '/app/api/monitor/nvrs') return sendJSON(res, 200, { nvrs: settings.nvrs.filter((v) => v.monitor !== false).map((v) => ({ id: v.id, name: v.name })), interval: settings.monitor.intervalMin, role: s.role });
       if (p === '/app/api/monitor/day') {
