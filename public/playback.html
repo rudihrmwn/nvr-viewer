@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Playback - CCTV</title><link rel="stylesheet" href="/app/style.css">
+<style>
+  header { display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; } header .sp { flex:1; } header a { color:var(--text); font-size:13px; text-decoration:none; border:1px solid var(--line); padding:4px 10px; border-radius:8px; }
+  header a:hover { border-color:var(--accent); }
+  main { max-width:1180px; margin:0 auto; padding:16px; }
+  .bar { display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; margin-bottom:14px; } .bar > div { min-width:140px; } .bar label { margin-top:0; }
+  .grid { display:grid; grid-template-columns:minmax(0,3fr) minmax(0,2fr); gap:14px; align-items:start; } @media (max-width:900px) { .grid { grid-template-columns:1fr; } }
+  .player { background:#000; border:1px solid var(--line); border-radius:10px; overflow:hidden; aspect-ratio:16/9; position:relative; }
+  .player iframe { position:absolute; inset:0; width:100%; height:100%; border:0; }
+  .ph { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:13px; text-align:center; padding:20px; }
+  .now { font-size:13px; color:var(--muted); margin:8px 0; min-height:18px; } .now b { color:var(--text); font-weight:500; }
+  .box { background:var(--panel); border:1px solid var(--line); border-radius:10px; overflow:hidden; }
+  .list { max-height:560px; overflow:auto; }
+  table { width:100%; border-collapse:collapse; font-size:13px; } th { color:var(--muted); font-weight:500; font-size:12px; position:sticky; top:0; background:var(--panel); }
+  td, th { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; } tr.sel td { background:#1c2433; }
+  td button { padding:3px 9px; font-size:12px; }
+  .empty { padding:30px; text-align:center; color:var(--muted); } .note { font-size:12px; color:var(--muted); margin-top:10px; }
+  .modal { position:fixed; inset:0; background:rgba(0,0,0,.6); display:none; align-items:center; justify-content:center; padding:16px; z-index:10; } .modal.on { display:flex; }
+  .modal > div { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px; width:min(460px,100%); }
+  .modal h3 { margin:0 0 6px; font-size:16px; } .modal p { font-size:13px; color:var(--muted); margin:6px 0; }
+  textarea { width:100%; background:#0b0e13; color:var(--text); border:1px solid var(--line); border-radius:8px; padding:9px 10px; font:inherit; font-size:14px; min-height:70px; resize:vertical; }
+</style></head><body>
+<header><h1>Playback rekaman</h1><span class="sp"></span>
+  <a href="/">← Kamera</a><a href="/monitor">Pemantauan</a><a href="/evidence" id="evLink" style="display:none">Salinan bukti</a></header>
+<main>
+  <div class="bar">
+    <div><label>NVR</label><select id="nvr"></select></div>
+    <div><label>Kamera</label><select id="ch"></select></div>
+    <div><label>Tanggal</label><input type="date" id="date"></div>
+    <button class="ghost" id="prev">◀</button><button class="ghost" id="next">▶</button>
+    <button id="go">Cari rekaman</button><span class="msg" id="msg" style="margin:0 0 8px"></span>
+  </div>
+  <div class="grid">
+    <div>
+      <div class="player"><div class="ph" id="ph">Pilih rekaman di daftar lalu klik "Putar".</div><iframe id="fr" title="Playback" style="display:none" allow="fullscreen"></iframe></div>
+      <div class="now" id="now"></div>
+      <div class="bar" style="margin:0"><div style="min-width:120px"><label>Putar mulai jam</label><input type="time" step="1" id="at"></div><button class="ghost" id="playAt">Putar dari jam ini</button><button class="ghost" id="stop">Hentikan</button></div>
+      <p class="note">Waktu mengikuti jam NVR. Playback memakai satu sesi dari NVR; dihentikan otomatis setelah 30 menit tidak dipakai. Video H.265 mungkin tidak tampil di sebagian browser (sama seperti kamera langsung).</p>
+    </div>
+    <div class="box"><div class="list" id="list"><div class="empty">Pilih kamera dan tanggal, lalu klik "Cari rekaman".</div></div></div>
+  </div>
+</main>
+<div class="modal" id="evm"><div>
+  <h3>Simpan sebagai bukti</h3>
+  <p id="evinfo"></p>
+  <p>File asli .dav diunduh dari NVR ke server, sidik jari SHA-256 dihitung, lalu dicatat di log kustodi. Ukuran bisa ratusan MB.</p>
+  <label>Catatan / nomor perkara (opsional)</label><textarea id="evnote" maxlength="300"></textarea>
+  <div class="bar" style="margin:14px 0 0"><button id="evok">Simpan bukti</button><button class="ghost" id="evcancel">Batal</button><span class="msg" id="evmsg" style="margin:0"></span></div>
+</div></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const pad = (n) => String(n).padStart(2, '0');
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+async function api(url, body) {
+  const r = await fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (r.status === 401) { location.href = '/login'; throw new Error('login'); }
+  const d = await r.json().catch(() => ({})); d._ok = r.ok; return d;
+}
+const say = (t, ok) => { $('msg').textContent = t || ''; $('msg').className = 'msg ' + (ok ? 'ok' : 'err'); };
+const sz = (b) => (b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB');
+const dur = (a, b) => { const s = Math.max(0, (Date.parse(b.replace(' ', 'T') + 'Z') - Date.parse(a.replace(' ', 'T') + 'Z')) / 1000); return s >= 3600 ? Math.floor(s / 3600) + ' j ' + Math.round((s % 3600) / 60) + ' mnt' : s >= 60 ? Math.round(s / 60) + ' mnt' : s + ' dtk'; };
+let D = null, FILES = [], SEL = -1, ADMIN = false;
+
+async function init() {
+  D = await api('/app/api/playback/nvrs');
+  if (D.error) { document.body.innerHTML = '<main><div class="empty">' + D.error + '</div></main>'; return; }
+  ADMIN = D.admin; if (ADMIN) $('evLink').style.display = '';
+  $('nvr').innerHTML = ''; D.nvrs.forEach((n) => { const o = document.createElement('option'); o.value = n.id; o.textContent = n.name; $('nvr').appendChild(o); });
+  $('nvr').onchange = fillCh; fillCh(); $('date').value = ymd(new Date());
+  try { const q = JSON.parse(localStorage.getItem('pbsel') || 'null'); if (q && D.nvrs.some((n) => n.id === q.nvr)) { $('nvr').value = q.nvr; fillCh(); $('ch').value = q.ch; } } catch {}
+}
+function fillCh() {
+  const n = D.nvrs.find((x) => x.id === +$('nvr').value); $('ch').innerHTML = '';
+  if (!n) return; n.channels.forEach((c) => { const o = document.createElement('option'); o.value = c.ch; o.textContent = c.ch + '. ' + c.name; $('ch').appendChild(o); });
+}
+async function search() {
+  const nvr = +$('nvr').value, ch = +$('ch').value, date = $('date').value; if (!nvr || !ch || !date) return;
+  try { localStorage.setItem('pbsel', JSON.stringify({ nvr, ch })); } catch {}
+  $('list').innerHTML = '<div class="empty">Mencari di NVR...</div>'; $('go').disabled = true; say('');
+  const d = await api(`/app/api/playback/files?nvr=${nvr}&ch=${ch}&date=${date}`); $('go').disabled = false;
+  if (d.error && !(d.files && d.files.length)) { $('list').innerHTML = ''; const e = document.createElement('div'); e.className = 'empty'; e.textContent = d.error; $('list').appendChild(e); FILES = []; return; }
+  const hasMain = (d.files || []).some((f) => f.stream === 'Main');
+  FILES = (d.files || []).filter((f) => !hasMain || f.stream === 'Main'); SEL = -1; draw();
+}
+function draw() {
+  const box = $('list'); box.innerHTML = '';
+  if (!FILES.length) { box.innerHTML = '<div class="empty">Tidak ada rekaman pada tanggal ini.</div>'; return; }
+  const t = document.createElement('table'); t.innerHTML = '<tr><th>Mulai</th><th>Selesai</th><th>Durasi</th><th>Ukuran</th><th></th></tr>';
+  FILES.forEach((f, i) => {
+    const r = document.createElement('tr'); if (i === SEL) r.className = 'sel';
+    [f.start.slice(11), f.end.slice(11), dur(f.start, f.end), f.length ? sz(f.length) : '-'].forEach((x) => { const td = document.createElement('td'); td.textContent = x; r.appendChild(td); });
+    const a = document.createElement('td'); const p = document.createElement('button'); p.textContent = 'Putar'; p.onclick = () => play(i); a.appendChild(p);
+    if (ADMIN) { const e = document.createElement('button'); e.className = 'ghost'; e.textContent = 'Bukti'; e.style.marginLeft = '6px'; e.title = 'Simpan file asli + SHA-256'; e.onclick = () => evOpen(i); a.appendChild(e); }
+    r.appendChild(a); t.appendChild(r);
+  });
+  box.appendChild(t);
+}
+async function startAt(start, end, label) {
+  const nvr = +$('nvr').value, ch = +$('ch').value; say('Menyambung ke NVR...', true);
+  const d = await api('/app/api/playback/start', { nvr, ch, start, end });
+  if (!d._ok) return say(d.error || 'Gagal memulai playback', false);
+  say(''); $('ph').style.display = 'none'; $('fr').style.display = '';
+  $('fr').src = '/cam.html?ui=1&src=' + encodeURIComponent(d.src) + '&t=' + Date.now();
+  $('now').innerHTML = '<b></b>'; $('now').firstChild.textContent = `${label} · ${start} sampai ${d.end} (jam NVR)`;
+}
+function play(i) { SEL = i; draw(); const f = FILES[i]; startAt(f.start, f.end, $('ch').selectedOptions[0].textContent); }
+$('playAt').onclick = () => {
+  const t = $('at').value, date = $('date').value; if (!t || !date) return say('Isi tanggal dan jam', false);
+  const s = date + ' ' + (t.length === 5 ? t + ':00' : t), e = new Date(Date.parse(s.replace(' ', 'T') + 'Z') + 30 * 60000);
+  startAt(s, `${e.getUTCFullYear()}-${pad(e.getUTCMonth() + 1)}-${pad(e.getUTCDate())} ${pad(e.getUTCHours())}:${pad(e.getUTCMinutes())}:${pad(e.getUTCSeconds())}`, $('ch').selectedOptions[0].textContent);
+};
+$('stop').onclick = async () => { await api('/app/api/playback/stop', {}); $('fr').src = 'about:blank'; $('fr').style.display = 'none'; $('ph').style.display = ''; $('now').textContent = ''; };
+$('go').onclick = search;
+const shift = (n) => { const d = new Date($('date').value + 'T00:00:00'); d.setDate(d.getDate() + n); $('date').value = ymd(d); search(); };
+$('prev').onclick = () => shift(-1); $('next').onclick = () => shift(1); $('date').onchange = search; $('ch').onchange = search;
+window.addEventListener('pagehide', () => { try { navigator.sendBeacon && fetch('/app/api/playback/stop', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: '{}' }); } catch {} });
+
+// ----- simpan sebagai bukti (admin) -----
+let EVI = -1;
+function evOpen(i) { EVI = i; const f = FILES[i]; $('evinfo').textContent = `${$('nvr').selectedOptions[0].textContent} · ${$('ch').selectedOptions[0].textContent} · ${f.start} sampai ${f.end.slice(11)} · ${f.length ? sz(f.length) : ''}`; $('evnote').value = ''; $('evmsg').textContent = ''; $('evok').disabled = false; $('evm').classList.add('on'); }
+$('evcancel').onclick = () => $('evm').classList.remove('on');
+$('evok').onclick = async () => {
+  const f = FILES[EVI]; $('evok').disabled = true; $('evmsg').className = 'msg'; $('evmsg').textContent = 'Memulai...';
+  const d = await api('/app/api/evidence/create', { nvr: +$('nvr').value, ch: +$('ch').value, file: { path: f.path, start: f.start, end: f.end }, note: $('evnote').value });
+  if (!d._ok) { $('evok').disabled = false; $('evmsg').className = 'msg err'; return ($('evmsg').textContent = d.error || 'Gagal'); }
+  location.href = '/evidence';
+};
+init().then(() => { if (D && D.nvrs) $('go').click(); });
+</script></body></html>

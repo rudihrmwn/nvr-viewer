@@ -13,6 +13,7 @@ const path = require('path');
 const net = require('net');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
+const { probe: rtspProbe } = require('./rtspprobe');
 
 const ROOT = __dirname;
 const DATA = path.join(ROOT, 'data');
@@ -52,6 +53,8 @@ if (!Array.isArray(settings.nvrs) || !settings.nvrs.length) {
 delete settings.nvr; delete settings.names;
 settings.monitor = Object.assign({ intervalMin: 15 }, settings.monitor);
 settings.switches = Array.isArray(settings.switches) ? settings.switches : [];
+settings.cams = Array.isArray(settings.cams) ? settings.cams : []; // kamera langsung (RTSP), bukan dari NVR
+settings.playback = Object.assign({ viewers: false, capGB: 20 }, settings.playback); // viewers: pengguna biasa boleh memutar rekaman (unduh bukti tetap khusus admin)
 settings.telegram = Object.assign({ enabled: false, token: '', chatId: '', confirm: 2, repeatMin: 0, notifyRecover: true }, settings.telegram);
 if (process.env.PORT) settings.server.port = +process.env.PORT;
 let users = readJSON(FILES.users, {});
@@ -72,12 +75,18 @@ function log(s) {
 const { createMonitor } = require('./monitor');
 const { createNetwork } = require('./network');
 const { createAlerts } = require('./alerts');
+const { createCamWatch } = require('./camwatch');
+const { createPlayback } = require('./playback');
 let alerts = null;
 const runAlerts = () => { if (alerts) alerts.evaluate().catch((e) => log('[alert] ' + e.message)); };
 const monitor = createMonitor({ dataDir: DATA, getSettings: () => settings, log, onCycle: runAlerts });
 const network = createNetwork({ dataDir: DATA, getSettings: () => settings, log, onCycle: runAlerts,
   getNvrLatest: (id) => { const h = monitor.health().find((x) => x.id === id); return h ? h.latest : null; } });
-alerts = createAlerts({ dataDir: DATA, getSettings: () => settings, monitor, network, log });
+const camwatch = createCamWatch({ dataDir: DATA, getSettings: () => settings, log, onCycle: runAlerts });
+const playback = createPlayback({ dataDir: DATA, getSettings: () => settings, log, g2Port: 1984,
+  getNvr: (id) => settings.nvrs.find((x) => x.id === id),
+  getMeta: (id) => { const h = monitor.health().find((x) => x.id === id); const l = h && h.latest; return l ? { deviceType: l.deviceType, serial: l.serial, offsetSec: l.offsetSec } : {}; } });
+alerts = createAlerts({ dataDir: DATA, getSettings: () => settings, monitor, network, camwatch, log });
 
 // ---------- konfigurasi go2rtc ----------
 const streamName = (nvr, n, hd) => `n${nvr.id}_cam${n}${hd ? '_hd' : ''}`;
@@ -93,8 +102,20 @@ function rtspUrl(nvr, n, hd) {
   if (brand === 'hikvision') return `${base}/Streaming/Channels/${n * 100 + (hd ? 1 : 2)}`;
   return `${base}/cam/realmonitor?channel=${n}&subtype=${hd ? 0 : 1}`;
 }
+// ---------- kamera langsung (RTSP) ----------
+const camStream = (c, hd) => `d${c.id}${hd ? '_hd' : ''}`;
+function camUrl(raw, c) {
+  const u = new URL(raw);
+  if (c.user) { u.username = c.user; u.password = c.pass || ''; } // URL setter meng-encode karakter khusus
+  return u.toString();
+}
 function writeGo2rtcConfig() {
   const streams = {};
+  for (const c of settings.cams) {
+    if (c.enabled === false) continue;
+    if (c.urlSub) { streams[camStream(c, false)] = camUrl(c.urlSub, c); streams[camStream(c, true)] = camUrl(c.url, c); }
+    else streams[camStream(c, false)] = camUrl(c.url, c); // tanpa sub-stream: satu stream dipakai untuk grid dan perbesar
+  }
   for (const nvr of settings.nvrs)
     {
       for (let n = 1; n <= nvr.channels; n++) {
@@ -289,6 +310,43 @@ function cleanConfig(b) {
   return { nvrs: out, monitor: { intervalMin: iv } };
 }
 
+// alamat RTSP: hanya rtsp:// atau rtsps://, tanpa '#' (opsi go2rtc) dan tanpa karakter kontrol/spasi
+function parseRtsp(v, label) {
+  if (typeof v !== 'string') return { error: `${label} tidak valid` };
+  const t = v.trim();
+  if (!/^rtsps?:\/\/[^\s#]+$/i.test(t) || t.length > 400) return { error: `${label}: harus diawali rtsp:// atau rtsps://, tanpa spasi atau tanda #` };
+  let u; try { u = new URL(t); } catch { return { error: `${label}: alamat tidak valid` }; }
+  if (!/^[A-Za-z0-9.\-]{1,253}$/.test(u.hostname)) return { error: `${label}: nama host tidak valid` };
+  if (u.port && !(+u.port >= 1 && +u.port <= 65535)) return { error: `${label}: port tidak valid` };
+  return { u };
+}
+function cleanCams(b) {
+  if (!b || !Array.isArray(b.cams) || b.cams.length > 64) return { error: 'Jumlah kamera langsung maksimal 64' };
+  const byId = new Map(settings.cams.map((x) => [x.id, x]));
+  let nextId = Math.max(0, ...settings.cams.map((x) => x.id)) + 1;
+  const names = new Set(), used = new Set(), out = [];
+  for (const it of b.cams) {
+    if (!it || typeof it !== 'object') return { error: 'Data kamera tidak valid' };
+    const old = Number.isInteger(it.id) ? byId.get(it.id) : null;
+    const name = typeof it.name === 'string' ? it.name.trim() : '';
+    if (!name || name.length > 40) return { error: 'Nama kamera wajib diisi (maksimal 40 karakter)' };
+    if (names.has(name.toLowerCase())) return { error: `Nama kamera "${name}" dipakai dua kali` };
+    names.add(name.toLowerCase());
+    const m = parseRtsp(it.url, `Alamat RTSP "${name}"`); if (m.error) return m;
+    let sub = null;
+    if (typeof it.urlSub === 'string' && it.urlSub.trim()) { sub = parseRtsp(it.urlSub, `Alamat sub-stream "${name}"`); if (sub.error) return sub; }
+    // user:password boleh ditempel di alamat; dipindah ke isian terpisah dan tidak ikut disimpan di alamat
+    let user = typeof it.user === 'string' ? it.user : '', pass = typeof it.pass === 'string' ? it.pass : '';
+    if (!user && m.u.username) { user = decodeURIComponent(m.u.username); pass = pass || decodeURIComponent(m.u.password); }
+    if (user.length > 64 || pass.length > 128) return { error: `Username/password "${name}" terlalu panjang` };
+    if (!pass && old && old.user === user) pass = old.pass || ''; // kosong = tetap pakai yang lama
+    const strip = (u) => { const c = new URL(u.toString()); c.username = ''; c.password = ''; return c.toString(); };
+    const id = old && !used.has(old.id) ? old.id : nextId++; used.add(id);
+    out.push({ id, name, url: strip(m.u), urlSub: sub ? strip(sub.u) : '', user, pass, enabled: it.enabled !== false, watch: it.watch !== false });
+  }
+  return { cams: out };
+}
+
 const reToken = /^\d{5,15}:[A-Za-z0-9_-]{30,60}$/, reChat = /^(-?\d{3,20}|@[A-Za-z0-9_]{5,32})$/;
 function cleanNetwork(b) {
   if (!b || !Array.isArray(b.switches) || b.switches.length > 16) return { error: 'Jumlah switch maksimal 16' };
@@ -464,7 +522,10 @@ async function handler(req, res) {
     if (req.method === 'GET' && p === '/cam.html') return sendFile(res, 'cam.html');
     if (req.method === 'GET' && p === '/monitor') return sendFile(res, 'monitor.html');
     if (req.method === 'GET' && p === '/report') return sendFile(res, 'report.html');
+    if (req.method === 'GET' && p === '/handover') return sendFile(res, 'handover.html');
     if (req.method === 'GET' && p === '/network') return sendFile(res, 'network.html');
+    if (req.method === 'GET' && p === '/playback') return admin || settings.playback.viewers ? sendFile(res, 'playback.html') : redirect(res, '/');
+    if (req.method === 'GET' && p === '/evidence') return admin ? sendFile(res, 'evidence.html') : redirect(res, '/');
     if (req.method === 'GET' && p === '/settings') return admin ? sendFile(res, 'settings.html') : redirect(res, '/');
 
     if (isApi) {
@@ -475,13 +536,80 @@ async function handler(req, res) {
         return sendJSON(res, 200, { ok: true });
       }
       if (p === '/app/api/cameras') {
+        const direct = settings.cams.filter((c) => c.enabled !== false);
         return sendJSON(res, 200, {
           nvrs: settings.nvrs.map((v) => ({
             id: v.id, name: v.name,
             zero: hasZero(v) ? { id: zeroName(v, false), hd: zeroName(v, true), name: 'Zero channel', channel: zeroChannel(v) } : null,
             cameras: Array.from({ length: v.channels }, (_, i) => ({ id: streamName(v, i + 1, false), hd: streamName(v, i + 1, true), name: v.names[i + 1] || `Kamera ${i + 1}` })),
-          })),
+          })).concat(direct.length ? [{ id: 'cams', name: 'Kamera langsung', zero: null,
+            cameras: direct.map((c) => ({ id: camStream(c, false), hd: c.urlSub ? camStream(c, true) : camStream(c, false), name: c.name })) }] : []),
         });
+      }
+      if (p === '/app/api/cams/status') return sendJSON(res, 200, { cams: camwatch.view(), events: camwatch.events(30), interval: settings.monitor.intervalMin, now: Date.now() });
+      // ----- playback & bukti rekaman -----
+      const canPlay = admin || settings.playback.viewers;
+      const nvrOf = (v) => settings.nvrs.find((x) => x.id === +v);
+      if (p === '/app/api/playback/nvrs') {
+        if (!canPlay) return sendJSON(res, 403, { error: 'Pemutaran rekaman tidak diizinkan untuk akun ini' });
+        return sendJSON(res, 200, { admin, ffmpeg: await playback.hasFfmpeg(), nvrs: settings.nvrs.map((v) => ({ id: v.id, name: v.name, brand: v.brand, channels: Array.from({ length: v.channels }, (_, i) => ({ ch: i + 1, name: v.names[i + 1] || `Kamera ${i + 1}` })) })) });
+      }
+      if (p === '/app/api/playback/files') {
+        if (!canPlay) return sendJSON(res, 403, { error: 'Tidak diizinkan' });
+        const nvr = nvrOf(url.searchParams.get('nvr')), ch = +url.searchParams.get('ch');
+        if (!nvr || !Number.isInteger(ch) || ch < 1 || ch > nvr.channels) return sendJSON(res, 400, { error: 'NVR atau channel tidak valid' });
+        if (nvr.brand === 'hikvision') return sendJSON(res, 400, { error: 'Playback baru mendukung NVR Dahua' });
+        try { return sendJSON(res, 200, { files: await playback.listDay(nvr, ch, url.searchParams.get('date') || '') }); }
+        catch (e) { return sendJSON(res, 200, { files: [], error: e.message }); }
+      }
+      if (p === '/app/api/playback/start' && post) {
+        if (!canPlay) return sendJSON(res, 403, { error: 'Tidak diizinkan' });
+        const b = await readBody(req), nvr = nvrOf(b.nvr), ch = +b.ch;
+        if (!nvr || !Number.isInteger(ch) || ch < 1 || ch > nvr.channels) return sendJSON(res, 400, { error: 'NVR atau channel tidak valid' });
+        try { const r = await playback.startPlay(nvr, ch, String(b.start || ''), String(b.end || ''), s.user); log(`[playback] ${s.user}: ${nvr.name} ch${ch} ${r.start} - ${r.end}`); return sendJSON(res, 200, r); }
+        catch (e) { return sendJSON(res, 400, { error: e.message }); }
+      }
+      if (p === '/app/api/playback/stop' && post) { playback.stopPlay(s.user); return sendJSON(res, 200, { ok: true }); }
+      if (p === '/app/api/playback/config') {
+        if (post) {
+          if (!admin) return sendJSON(res, 403, { error: 'Hanya admin' });
+          const b = await readBody(req), cap = +b.capGB;
+          if (!Number.isFinite(cap) || cap < 1 || cap > 5000) return sendJSON(res, 400, { error: 'Batas penyimpanan bukti harus 1 sampai 5000 GB' });
+          settings.playback = { viewers: b.viewers === true, capGB: Math.round(cap * 10) / 10 };
+          writeJSON(FILES.settings, settings); try { fs.chmodSync(FILES.settings, 0o600); } catch {}
+          log(`[app] pengaturan playback diubah oleh ${s.user}`);
+          return sendJSON(res, 200, { ok: true });
+        }
+        return sendJSON(res, 200, Object.assign({}, settings.playback, { ffmpeg: await playback.hasFfmpeg() }));
+      }
+      if (p.startsWith('/app/api/evidence')) {
+        if (!admin) return sendJSON(res, 403, { error: 'Salinan bukti hanya untuk admin' });
+        const ip = clientIp(req);
+        try {
+          if (p === '/app/api/evidence' && !post) return sendJSON(res, 200, { items: playback.list(), storage: playback.storage(), ffmpeg: await playback.hasFfmpeg(), capGB: settings.playback.capGB });
+          if (p === '/app/api/evidence/custody') return sendJSON(res, 200, playback.custodyLog(300));
+          if (p === '/app/api/evidence/file') {
+            const id = url.searchParams.get('id'), kind = url.searchParams.get('kind') === 'mp4' ? 'mp4' : 'dav';
+            const f = playback.idOk(id) ? playback.filePath(id, kind) : null; if (!f) return sendJSON(res, 404, { error: 'File tidak ada' });
+            playback.custody('diunduh', id, s.user, ip, { kind, name: f.name }); log(`[bukti] ${s.user} mengunduh ${f.name}`);
+            res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': f.size, 'Content-Disposition': `attachment; filename="${f.name}"`, 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' });
+            const rs = fs.createReadStream(f.file); rs.on('error', () => res.destroy()); res.on('close', () => rs.destroy()); return rs.pipe(res);
+          }
+          if (post) {
+            const b = await readBody(req);
+            if (p === '/app/api/evidence/create') {
+              const nvr = nvrOf(b.nvr), ch = +b.ch;
+              if (!nvr || !Number.isInteger(ch) || ch < 1 || ch > nvr.channels) return sendJSON(res, 400, { error: 'NVR atau channel tidak valid' });
+              const r = await playback.createEvidence({ nvr, ch, file: b.file, note: b.note, user: s.user, ip });
+              log(`[bukti] ${s.user} mulai menyalin ${r.id}`); return sendJSON(res, 200, r);
+            }
+            if (!playback.idOk(b.id)) return sendJSON(res, 400, { error: 'ID tidak valid' });
+            if (p === '/app/api/evidence/verify') return sendJSON(res, 200, await playback.verify(b.id, s.user, ip));
+            if (p === '/app/api/evidence/mp4') return sendJSON(res, 200, await playback.makeMp4(b.id, s.user, ip));
+            if (p === '/app/api/evidence/delete') { playback.remove(b.id, s.user, ip); log(`[bukti] ${s.user} menghapus ${b.id}`); return sendJSON(res, 200, { ok: true }); }
+          }
+        } catch (e) { return sendJSON(res, 400, { error: e.message }); }
+        return sendJSON(res, 404, { error: 'tidak ditemukan' });
       }
       if (p === '/app/api/monitor/nvrs') return sendJSON(res, 200, { nvrs: settings.nvrs.filter((v) => v.monitor !== false).map((v) => ({ id: v.id, name: v.name })), interval: settings.monitor.intervalMin, role: s.role });
       if (p === '/app/api/monitor/day') {
@@ -510,6 +638,32 @@ async function handler(req, res) {
       // ----- khusus admin -----
       if (!admin) return sendJSON(res, 403, { error: 'Hanya admin' });
 
+      if (p === '/app/api/cams' && req.method === 'GET') {
+        return sendJSON(res, 200, { cams: settings.cams.map(({ pass, ...v }) => Object.assign(v, { hasPass: !!pass })), go2rtc: !!proc });
+      }
+      if (p === '/app/api/cams' && post) {
+        const c = cleanCams(await readBody(req));
+        if (c.error) return sendJSON(res, 400, { error: c.error });
+        settings.cams = c.cams;
+        writeJSON(FILES.settings, settings);
+        try { fs.chmodSync(FILES.settings, 0o600); } catch {}
+        log(`[app] kamera langsung disimpan oleh ${s.user}: ${c.cams.length} kamera`);
+        await restartGo2rtc();
+        camwatch.pollAll().catch(() => {});
+        return sendJSON(res, 200, { ok: true });
+      }
+      if (p === '/app/api/cams/poll' && post) return sendJSON(res, 200, await camwatch.pollAll());
+      if (p === '/app/api/cams/test' && post) {
+        const b = await readBody(req);
+        const m = parseRtsp(b.url, 'Alamat RTSP'); if (m.error) return sendJSON(res, 200, { ok: false, msg: m.error });
+        const old = Number.isInteger(b.id) ? settings.cams.find((x) => x.id === b.id) : null;
+        let user = typeof b.user === 'string' ? b.user : '', pass = typeof b.pass === 'string' ? b.pass : '';
+        if (!user && m.u.username) { user = decodeURIComponent(m.u.username); pass = pass || decodeURIComponent(m.u.password); }
+        if (!pass && old && old.user === user) pass = old.pass || '';
+        const c = new URL(m.u.toString()); c.username = ''; c.password = '';
+        try { return sendJSON(res, 200, await rtspProbe(c, user, pass)); }
+        catch (e) { return sendJSON(res, 200, { ok: false, msg: e.code === 'ETIMEDOUT' ? 'Tidak ada jawaban (timeout). Periksa IP, port, dan jaringan.' : e.code === 'ECONNREFUSED' ? 'Koneksi ditolak: port RTSP salah atau RTSP belum aktif di kamera.' : 'Gagal: ' + (e.message || e.code) }); }
+      }
       if (p === '/app/api/config' && req.method === 'GET') {
         return sendJSON(res, 200, { nvrs: settings.nvrs.map(({ pass, ...v }) => Object.assign(v, { hasPass: !!pass })), monitor: settings.monitor, go2rtc: !!proc });
       }
@@ -669,6 +823,7 @@ if (process.argv.includes('--create-admin')) {
   startGo2rtc();
   monitor.start();
   network.start();
+  camwatch.start();
   server.listen(settings.server.port, settings.server.host, () => {
     const proto = useTLS ? 'https' : 'http';
     console.log(`\nCCTV Monitor berjalan di ${proto}://localhost:${settings.server.port}/`);

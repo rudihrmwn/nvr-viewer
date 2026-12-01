@@ -1,20 +1,6 @@
-# Application data and credentials
 data/
-*.pem
-*.key
-.env
-
-# Runtime
-*.log
-*.pid
-
-# Dependencies
-node_modules/
-
-# OS files
-.DS_Store
-Thumbs.db
-
-# Local binaries
-go2rtc.exe
 go2rtc
+go2rtc.exe
+node_modules/
+*.zip
+*.png

@@ -35,6 +35,21 @@
 </section>
 
 <section>
+  <h2>Playback &amp; salinan bukti</h2>
+  <p class="hint">Playback memutar rekaman dari NVR (Dahua). Admin selalu boleh memutar dan menyimpan salinan bukti (file .dav asli + SHA-256). Salinan bukti disimpan di server dan hanya bisa diunduh admin.</p>
+  <label class="chk"><input type="checkbox" id="pbViewers" style="width:auto;margin:0"> Izinkan pengguna biasa (viewer) memutar rekaman (tanpa unduh)</label>
+  <div class="row"><div><label>Batas penyimpanan bukti (GB)</label><input type="number" id="pbCap" min="1" max="5000" step="1"></div><div><label>ffmpeg (salinan MP4)</label><input id="pbFf" disabled></div></div>
+  <div class="actions"><button id="savePb">Simpan</button><span class="msg" id="pbm"></span></div>
+</section>
+
+<section>
+  <h2>Kamera langsung (RTSP)</h2>
+  <p class="hint">Kamera tunggal yang tidak lewat NVR. Isi alamat RTSP dari kamera, mis. <code>rtsp://192.168.1.50:554/Streaming/Channels/101</code> (Hikvision) atau <code>rtsp://192.168.1.50:554/cam/realmonitor?channel=1&amp;subtype=0</code> (Dahua). Username/password boleh diisi terpisah (disarankan) atau ditempel di alamat. Sub-stream (resolusi rendah) opsional: bila diisi, dipakai di tampilan grid, sedangkan stream utama dipakai saat "Perbesar". Di halaman kamera, grup ini muncul sebagai "Kamera langsung".</p>
+  <div id="cams"></div>
+  <div class="actions"><button class="ghost" id="addCam">+ Tambah kamera</button><button id="saveCams">Simpan kamera langsung</button><span class="msg" id="cmm"></span></div>
+</section>
+
+<section>
   <h2>Switch (SNMP)</h2>
   <p class="hint">Opsional. Dipakai untuk status port, PoE, dan topologi di halaman Jaringan. Di switch, aktifkan SNMP v2c (hanya baca) dan izinkan alamat server ini. Hanya SNMP v1/v2c yang didukung (belum v3). Pemetaan port ke kamera dibuat manual di bawah, supaya alert menyebut nama kamera yang benar.</p>
   <div id="sws"></div>
@@ -321,6 +336,51 @@ $('saveNet').onclick = async () => {
   if (!d._ok) return say($('nm'), d.error || 'Gagal menyimpan', false);
   say($('nm'), 'Tersimpan. Data switch pertama muncul di halaman Jaringan setelah pengecekan berikutnya.', true); $('tgToken').value = ''; await loadNet();
 };
+// ---------- Playback & bukti ----------
+async function loadPb() { const d = await api('/app/api/playback/config'); $('pbViewers').checked = !!d.viewers; $('pbCap').value = d.capGB; $('pbFf').value = d.ffmpeg ? 'terpasang' : 'belum terpasang (apt install ffmpeg)'; }
+$('savePb').onclick = async () => { say($('pbm'), 'Menyimpan...', true); const d = await api('/app/api/playback/config', { viewers: $('pbViewers').checked, capGB: +$('pbCap').value }); d._ok ? say($('pbm'), 'Tersimpan', true) : say($('pbm'), d.error || 'Gagal', false); };
+loadPb();
+// ---------- Kamera langsung (RTSP) ----------
+const camBox = $('cams');
+function addCamCard(v) {
+  v = v || { name: 'Kamera ' + (camBox.querySelectorAll('.nvr').length + 1), url: '', urlSub: '', user: '', enabled: true };
+  const card = document.createElement('div'); card.className = 'nvr'; card._id = v.id;
+  const f = card._f = {
+    name: inp('text', v.name, { maxLength: 40 }),
+    url: inp('text', v.url, { placeholder: 'rtsp://192.168.1.50:554/...', autocomplete: 'off', maxLength: 400 }),
+    urlSub: inp('text', v.urlSub, { placeholder: 'opsional: alamat sub-stream', autocomplete: 'off', maxLength: 400 }),
+    user: inp('text', v.user, { autocomplete: 'off' }),
+    pass: inp('password', '', { autocomplete: 'new-password', placeholder: v.hasPass ? '(tersimpan, kosongkan bila tidak diubah)' : '' }),
+  };
+  const en = document.createElement('input'); en.type = 'checkbox'; en.checked = v.enabled !== false; en.style.cssText = 'width:auto;margin:0'; f.enabled = en;
+  const wt = document.createElement('input'); wt.type = 'checkbox'; wt.checked = v.watch !== false; wt.style.cssText = 'width:auto;margin:0'; f.watch = wt;
+  const wtL = document.createElement('label'); wtL.className = 'chk'; wtL.style.marginTop = '24px'; wtL.title = 'Cek kamera secara berkala, catat uptime, dan kirim alert Telegram bila tidak terhubung'; wtL.append(wt, document.createTextNode('Pantau (uptime & alert)'));
+  const enL = document.createElement('label'); enL.className = 'chk'; enL.style.marginTop = '24px'; enL.append(en, document.createTextNode('Aktif'));
+  const head = document.createElement('div'); head.className = 'nvr-head';
+  const rm = document.createElement('button'); rm.className = 'ghost rm'; rm.textContent = 'Hapus'; rm.onclick = () => card.remove();
+  head.append(field('Nama kamera', f.name), enL, wtL, rm);
+  const r1 = document.createElement('div'); r1.className = 'row'; r1.append(field('Alamat RTSP (stream utama)', f.url), field('Sub-stream (opsional)', f.urlSub));
+  const r2 = document.createElement('div'); r2.className = 'row'; r2.append(field('Username', f.user), field('Password', f.pass));
+  const act = document.createElement('div'); act.className = 'actions'; const tm = document.createElement('span'); tm.className = 'tm';
+  const tb = document.createElement('button'); tb.className = 'ghost'; tb.textContent = 'Tes koneksi';
+  tb.onclick = async () => {
+    tm.className = 'tm'; tm.textContent = 'Menguji...';
+    const d = await api('/app/api/cams/test', { id: card._id, url: f.url.value, user: f.user.value, pass: f.pass.value }).catch(() => ({}));
+    tm.textContent = d.ok ? `Tersambung. Video: ${d.video || '?'}${d.audio ? ', audio: ' + d.audio : ''}.` + (/H265|HEVC/.test(d.video || '') ? ' H.265: sebagian browser tidak bisa memutarnya; atur kamera ke H.264 bila gambar hitam.' : '') : (d.msg || d.error || 'Gagal');
+    tm.className = 'tm ' + (d.ok ? 'ok' : 'err');
+  };
+  act.append(tb, tm);
+  card.append(head, r1, r2, act); camBox.appendChild(card); return card;
+}
+async function loadCams() { const d = await api('/app/api/cams'); camBox.textContent = ''; (d.cams || []).forEach(addCamCard); }
+$('addCam').onclick = () => { if (camBox.querySelectorAll('.nvr').length >= 64) return say($('cmm'), 'Maksimal 64 kamera', false); addCamCard().scrollIntoView({ behavior: 'smooth', block: 'center' }); };
+$('saveCams').onclick = async () => {
+  const cams = [...camBox.querySelectorAll('.nvr')].map((c) => { const f = c._f; return { id: c._id, name: f.name.value, url: f.url.value, urlSub: f.urlSub.value, user: f.user.value, pass: f.pass.value, enabled: f.enabled.checked, watch: f.watch.checked }; });
+  say($('cmm'), 'Menyimpan...', true);
+  const d = await api('/app/api/cams', { cams });
+  if (d._ok) { say($('cmm'), 'Tersimpan. go2rtc dimulai ulang.', true); loadCams(); } else say($('cmm'), d.error || 'Gagal', false);
+};
+loadCams();
 loadNet();
 </script>
 </body></html>

@@ -21,7 +21,7 @@ function tgCall(token, method, body, timeout = 10000) {
   });
 }
 
-function createAlerts({ dataDir, getSettings, monitor, network, log, send = tgCall }) {
+function createAlerts({ dataDir, getSettings, monitor, network, camwatch, log, send = tgCall }) {
   const stateFile = path.join(dataDir, 'alerts-state.json');
   let state = (() => { try { return JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { return {}; } })();
   let busy = false, lastSend = null;
@@ -65,9 +65,10 @@ function createAlerts({ dataDir, getSettings, monitor, network, log, send = tgCa
     busy = true;
     try {
       const now = Date.now(), confirm = Math.min(3, Math.max(1, +c.confirm || 2));
-      const a = nvrFindings(), sw = network ? network.findings() : [];
+      const a = nvrFindings(), sw = (network ? network.findings() : []).concat(camwatch ? camwatch.findings() : []);
       const srcT = Object.assign({}, a.srcT);
       if (network) network.view().forEach((v) => { if (v.monitor && v.latest) srcT['sw:' + v.id] = v.latest.t; });
+      if (camwatch) Object.assign(srcT, camwatch.sourceTimes());
       // Data lebih tua dari 3 interval (mis. server baru menyala) tidak dipakai: tidak memicu dan tidak menyelesaikan alert.
       const staleMs = Math.max(3 * ((getSettings().monitor && getSettings().monitor.intervalMin) || 15), 20) * 60000;
       const stale = new Set(Object.keys(srcT).filter((k) => now - srcT[k] > staleMs));

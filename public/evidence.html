@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Salinan bukti - CCTV</title><link rel="stylesheet" href="/app/style.css">
+<style>
+  header { display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; } header .sp { flex:1; } header a { color:var(--text); font-size:13px; text-decoration:none; border:1px solid var(--line); padding:4px 10px; border-radius:8px; }
+  header a:hover { border-color:var(--accent); }
+  main { max-width:1100px; margin:0 auto; padding:16px; }
+  .tabs { display:flex; gap:4px; margin-bottom:14px; border-bottom:1px solid var(--line); }
+  .tabs button { background:transparent; color:var(--muted); border:0; border-bottom:2px solid transparent; border-radius:0; padding:8px 14px; } .tabs button.on { color:var(--text); border-bottom-color:var(--accent); }
+  .card2 { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:14px; }
+  .card2 h2 { font-size:15px; margin:0 0 6px; display:flex; gap:10px; align-items:center; flex-wrap:wrap; }
+  .badge { font-size:11px; padding:2px 9px; border-radius:99px; border:1px solid; font-weight:600; } .badge.ok { color:#22c55e; border-color:#22c55e; } .badge.bad { color:#ef4444; border-color:#ef4444; } .badge.run { color:#f59e0b; border-color:#f59e0b; }
+  .meta { display:flex; flex-wrap:wrap; gap:4px 22px; font-size:13px; color:var(--muted); margin:6px 0; } .meta b { color:var(--text); font-weight:500; }
+  .hash { font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12px; word-break:break-all; background:#0b0e13; border:1px solid var(--line); border-radius:6px; padding:6px 8px; margin:6px 0; }
+  .acts { display:flex; gap:8px; flex-wrap:wrap; margin-top:8px; align-items:center; } .acts button, .acts a.btn { padding:5px 11px; font-size:13px; }
+  a.btn { background:transparent; border:1px solid var(--line); color:var(--text); border-radius:8px; text-decoration:none; display:inline-block; }
+  .pbar { height:8px; background:#2a303b; border-radius:4px; overflow:hidden; width:240px; display:inline-block; vertical-align:middle; } .pbar i { display:block; height:100%; background:var(--accent); }
+  .good { color:#22c55e; } .bad { color:#ef4444; } .warn { color:#f59e0b; }
+  table { width:100%; border-collapse:collapse; font-size:13px; } td, th { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); vertical-align:top; } th { color:var(--muted); font-weight:500; font-size:12px; }
+  .empty { padding:30px; text-align:center; color:var(--muted); } .note { font-size:12px; color:var(--muted); margin-top:8px; }
+  .bar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+  #cert { display:none; }
+  @media print {
+    body { background:#fff; color:#000; } header, main { display:none !important; }
+    #cert { display:block; font:12pt/1.45 system-ui,Arial,sans-serif; color:#000; padding:0; }
+    #cert h1 { font-size:17pt; margin:0 0 2pt; } #cert h2 { font-size:12pt; margin:14pt 0 4pt; border-bottom:1px solid #000; }
+    #cert table { font-size:10.5pt; } #cert td, #cert th { border-bottom:1px solid #bbb; color:#000; } #cert th { width:34%; font-weight:600; }
+    #cert .hash { background:#fff; border:1px solid #000; color:#000; font-size:10pt; } .sig { display:flex; gap:40pt; margin-top:46pt; } .sig div { flex:1; border-top:1px solid #000; padding-top:4pt; font-size:10pt; }
+    @page { size:A4; margin:16mm; }
+  }
+</style></head><body>
+<header><h1>Salinan bukti rekaman</h1><span class="sp"></span><a href="/playback">← Playback</a><a href="/">Kamera</a></header>
+<main>
+  <div class="tabs"><button class="on" data-t="items">Salinan bukti</button><button data-t="log">Log kustodi</button></div>
+  <section id="v-items">
+    <div class="bar"><span id="store" class="note" style="margin:0"></span></div>
+    <div id="items"><div class="empty">Memuat...</div></div>
+    <p class="note">File asli (.dav) adalah barang bukti utama. SHA-256 dihitung saat file mengalir dari NVR dan dicatat di log kustodi berantai; "Verifikasi" menghitung ulang untuk membuktikan file tidak berubah sejak disalin. Salinan MP4 hanya untuk ditonton.</p>
+  </section>
+  <section id="v-log" style="display:none"><div id="logbox"></div></section>
+</main>
+<div id="cert"></div>
+<script>
+const $ = (id) => document.getElementById(id);
+async function api(url, body) {
+  const r = await fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (r.status === 401) { location.href = '/login'; throw new Error('login'); }
+  if (r.status === 403) { location.href = '/'; throw new Error('forbidden'); }
+  const d = await r.json().catch(() => ({})); d._ok = r.ok; return d;
+}
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
+const sz = (b) => (b >= 1e9 ? (b / 1e9).toFixed(2) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : Math.max(1, Math.round(b / 1e3)) + ' KB');
+const wib = (iso) => new Date(iso).toLocaleString('id-ID', { dateStyle: 'medium', timeStyle: 'medium' });
+let DATA = null, timer = null;
+
+document.querySelectorAll('.tabs button').forEach((b) => b.onclick = () => {
+  document.querySelectorAll('.tabs button').forEach((x) => x.classList.toggle('on', x === b));
+  $('v-items').style.display = b.dataset.t === 'items' ? '' : 'none'; $('v-log').style.display = b.dataset.t === 'log' ? '' : 'none';
+  if (b.dataset.t === 'log') loadLog();
+});
+
+async function load() {
+  const d = await api('/app/api/evidence'); DATA = d; const box = $('items'); box.innerHTML = '';
+  const st = d.storage; $('store').textContent = `Terpakai ${sz(st.used)} dari batas ${d.capGB} GB` + (st.free !== null ? ` · ruang disk bebas ${sz(st.free)}` : '') + (d.ffmpeg ? '' : ' · ffmpeg belum terpasang (tombol MP4 tidak tersedia)');
+  if (!d.items.length) box.appendChild(el('div', 'empty', 'Belum ada salinan bukti. Buka Playback, pilih rekaman, lalu klik "Bukti".'));
+  let busy = false;
+  d.items.forEach((m) => {
+    const c = el('div', 'card2'), h = el('h2'); const run = m.job && m.job.state === 'running';
+    h.appendChild(el('span', '', `${m.nvr ? m.nvr.name : ''} · ${m.channelName ? m.channelName : 'ch ' + m.channel}`));
+    const ok = m.status === 'selesai';
+    h.appendChild(el('span', 'badge ' + (ok ? 'ok' : m.status === 'gagal' ? 'bad' : 'run'), ok ? 'Selesai' : m.status === 'gagal' ? 'Gagal' : 'Menyalin...'));
+    if (m.lastVerify) h.appendChild(el('span', 'badge ' + (m.lastVerify.ok ? 'ok' : 'bad'), m.lastVerify.ok ? 'Terverifikasi utuh' : 'HASH TIDAK COCOK'));
+    c.appendChild(h);
+    const meta = el('div', 'meta'), kv = (k, v) => { const s = el('span'); s.append(k + ': '); s.appendChild(el('b', '', v)); meta.appendChild(s); };
+    kv('ID', m.id); if (m.file) kv('Rekaman (jam NVR)', `${m.file.start} sampai ${m.file.end.slice(11)}`); if (m.saved && m.saved.size) kv('Ukuran', sz(m.saved.size));
+    kv('Dibuat', m.createdAt ? wib(m.createdAt) + ' oleh ' + m.createdBy : '-'); if (m.note) kv('Catatan', m.note); c.appendChild(meta);
+    if (run && m.job.kind === 'dav') { busy = true; const p = el('span', 'pbar'), i = el('i'); i.style.width = (m.job.total ? Math.min(100, (m.job.bytes / m.job.total) * 100) : 5) + '%'; p.appendChild(i); const w = el('div'); w.append(p, ' ' + sz(m.job.bytes) + (m.job.total ? ' / ' + sz(m.job.total) : '')); c.appendChild(w); }
+    if (m.status === 'gagal') c.appendChild(el('p', 'bad', m.error || 'Gagal'));
+    if (ok) {
+      c.appendChild(el('div', 'note', 'SHA-256 (.dav asli)')); c.appendChild(el('div', 'hash', m.saved.sha256));
+      if (m.mp4) { c.appendChild(el('div', 'note', 'SHA-256 (MP4 turunan, hanya untuk ditonton)')); c.appendChild(el('div', 'hash', m.mp4.sha256)); }
+      if (m.job && m.job.kind === 'mp4' && m.job.state === 'running') { busy = true; c.appendChild(el('p', 'warn', 'Membuat salinan MP4...')); }
+      if (m.job && m.job.kind === 'mp4' && m.job.state === 'failed') c.appendChild(el('p', 'bad', m.job.error));
+    }
+    const a = el('div', 'acts');
+    if (ok) {
+      const dl = el('a', 'btn', 'Unduh .dav asli'); dl.href = '/app/api/evidence/file?id=' + m.id + '&kind=dav'; a.appendChild(dl);
+      if (m.mp4) { const d2 = el('a', 'btn', 'Unduh MP4'); d2.href = '/app/api/evidence/file?id=' + m.id + '&kind=mp4'; a.appendChild(d2); }
+      else if (d.ffmpeg && !run) { const b = el('button', 'ghost', 'Buat salinan MP4'); b.onclick = async () => { b.disabled = true; const r = await api('/app/api/evidence/mp4', { id: m.id }); if (!r._ok) alert(r.error); load(); }; a.appendChild(b); }
+      const v = el('button', 'ghost', 'Verifikasi'); v.onclick = async () => { v.disabled = true; v.textContent = 'Menghitung...'; const r = await api('/app/api/evidence/verify', { id: m.id }); alert(r.error ? r.error : r.ok ? 'UTUH: SHA-256 file sama persis dengan saat disalin.' : 'PERINGATAN: SHA-256 TIDAK COCOK. File telah berubah atau rusak sejak disalin.'); load(); }; a.appendChild(v);
+      const pr = el('button', 'ghost', 'Cetak berita acara'); pr.onclick = () => printCert(m); a.appendChild(pr);
+    }
+    if (!run) { const x = el('button', 'danger', 'Hapus'); x.onclick = async () => { if (!confirm('Hapus salinan bukti ini secara permanen? Penghapusan dicatat di log kustodi.')) return; const r = await api('/app/api/evidence/delete', { id: m.id }); if (!r._ok) alert(r.error); load(); }; a.appendChild(x); }
+    c.appendChild(a); box.appendChild(c);
+  });
+  clearTimeout(timer); if (busy) timer = setTimeout(load, 1500);
+}
+async function loadLog() {
+  const d = await api('/app/api/evidence/custody'), box = $('logbox'); box.innerHTML = '';
+  box.appendChild(el('div', 'card2 ' + (d.intact ? '' : 'bad'), d.intact ? `Rantai log utuh (${d.total} catatan): tiap catatan memuat hash catatan sebelumnya.` : `PERINGATAN: rantai log rusak pada catatan #${d.badAt}. Berkas log kemungkinan diubah.`));
+  const t = el('table'); t.innerHTML = '<tr><th>#</th><th>Waktu</th><th>Kejadian</th><th>Pengguna</th><th>IP</th><th>ID salinan</th><th>Rincian</th></tr>';
+  const lbl = { 'mulai-salin': 'Mulai menyalin', 'selesai-salin': 'Selesai disalin', 'gagal-salin': 'Gagal menyalin', verifikasi: 'Verifikasi', diunduh: 'Diunduh', 'mulai-mp4': 'Mulai buat MP4', 'selesai-mp4': 'MP4 selesai', 'gagal-mp4': 'MP4 gagal', dihapus: 'Dihapus' };
+  d.entries.forEach((e) => { const r = el('tr'); [e.seq, wib(e.t), lbl[e.ev] || e.ev, e.user, e.ip, e.id, JSON.stringify(e.detail)].forEach((x, i) => { const td = el('td', '', x); if (i === 6) td.style.cssText = 'font-size:11px;color:var(--muted);word-break:break-all'; r.appendChild(td); }); t.appendChild(r); });
+  box.appendChild(t);
+}
+function printCert(m) {
+  const c = $('cert'); c.innerHTML = '';
+  c.appendChild(el('h1', '', 'Berita Acara Salinan Rekaman CCTV')); c.appendChild(el('div', '', `Nomor salinan: ${m.id}`));
+  const sec = (title, rows) => { c.appendChild(el('h2', '', title)); const t = el('table'); rows.filter((r) => r[1] !== '' && r[1] !== null && r[1] !== undefined).forEach(([k, v]) => { const r = el('tr'); r.appendChild(el('th', '', k)); r.appendChild(el('td', '', v)); t.appendChild(r); }); c.appendChild(t); };
+  sec('Sumber rekaman', [['NVR', `${m.nvr.name} (${m.nvr.host})`], ['Model / No. seri', [m.nvr.model, m.nvr.serial].filter(Boolean).join(' / ')], ['Kamera', `Channel ${m.channel}${m.channelName ? ' - ' + m.channelName : ''}`],
+    ['Waktu rekaman (jam NVR)', `${m.file.start} sampai ${m.file.end}`], ['Selisih jam NVR dengan server', m.nvrClockOffsetSec === null ? '' : m.nvrClockOffsetSec + ' detik'], ['Lokasi file di NVR', m.file.pathOnNvr]]);
+  sec('Salinan', [['Dibuat', wib(m.createdAt)], ['Dibuat oleh', `${m.createdBy} (IP ${m.clientIp})`], ['Server', m.serverHost], ['Nama file', m.saved.name], ['Ukuran', `${m.saved.size.toLocaleString('id-ID')} byte`], ['Catatan', m.note]]);
+  c.appendChild(el('h2', '', 'Sidik jari digital (SHA-256) file .dav asli')); c.appendChild(el('div', 'hash', m.saved.sha256));
+  if (m.mp4) { c.appendChild(el('h2', '', 'SHA-256 salinan MP4 (turunan, hanya untuk ditonton)')); c.appendChild(el('div', 'hash', m.mp4.sha256)); }
+  if (m.lastVerify) c.appendChild(el('p', '', `Verifikasi terakhir: ${wib(m.lastVerify.t)} oleh ${m.lastVerify.by}: ${m.lastVerify.ok ? 'UTUH (hash cocok)' : 'TIDAK COCOK'}.`));
+  c.appendChild(el('p', '', 'Cara memeriksa: hitung SHA-256 file .dav (Windows: certutil -hashfile NAMA.dav SHA256; Linux: sha256sum NAMA.dav). Hasil harus sama persis dengan nilai di atas.'));
+  const sg = el('div', 'sig'); ['Pembuat salinan', 'Penerima / saksi'].forEach((x) => { const d = el('div'); d.append(x, el('br'), el('br'), '( .............................. )'); sg.appendChild(d); }); c.appendChild(sg);
+  window.print();
+}
+load();
+</script></body></html>

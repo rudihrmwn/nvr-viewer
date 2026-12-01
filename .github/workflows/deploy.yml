@@ -1,0 +1,14 @@
+name: Deploy
+# Berjalan di self-hosted runner yang ada di jaringan lokal (host Proxmox / LXC yang bisa menjalankan `pct`).
+on:
+  push: { tags: ['v*'] }
+  workflow_dispatch:
+concurrency: deploy-cctv
+jobs:
+  deploy:
+    runs-on: [self-hosted, proxmox]
+    environment: production        # aktifkan "Required reviewers" di Settings > Environments bila ingin persetujuan manual
+    steps:
+      - uses: actions/checkout@v4
+      - run: node scripts/smoke-test.js
+      - run: ./scripts/deploy.sh 104

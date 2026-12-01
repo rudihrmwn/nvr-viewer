@@ -1,0 +1,23 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix: { node: [18, 20, 22] }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: '${{ matrix.node }}' }
+      - name: Cek sintaks JS
+        run: for f in *.js scripts/*.js; do node --check "$f"; done
+      - name: Cek sintaks shell
+        run: bash -n install-lxc.sh && bash -n scripts/deploy.sh
+      - name: Smoke test (server naik, login, API terkunci)
+        run: node scripts/smoke-test.js
+      - name: Larang rahasia ikut ter-commit
+        run: |
+          if git ls-files | grep -E '^data/|\.pem$|\.key$'; then echo "File data/sertifikat ada di repo"; exit 1; fi
+          if git grep -nE '[0-9]{8,10}:[A-Za-z0-9_-]{35}' -- . ':!docs' ; then echo "Mirip token Telegram"; exit 1; fi

@@ -93,6 +93,39 @@ Batasan: beban CPU dan data SMART lengkap tidak tersedia lewat API Dahua yang di
 - Bila pengiriman gagal (mis. tidak ada internet), dicoba lagi di siklus berikutnya. Data yang sudah lebih tua dari 3 interval (mis. server baru menyala) tidak dipakai.
 - Token disimpan di `data/settings.json` (izin 600) dan tidak pernah dikirim balik ke browser.
 
+## Kamera langsung (RTSP, tanpa NVR)
+
+Di **Pengaturan → Kamera langsung (RTSP)** tambahkan kamera tunggal: nama, alamat RTSP, username/password, dan sub-stream (opsional).
+Tombol **Tes koneksi** memeriksa login, path, dan codec (H.264/H.265). Kamera muncul di halaman kamera pada pilihan **Kamera langsung**
+(juga di "Semua NVR"). Tanpa sub-stream, satu stream dipakai untuk grid dan perbesar. Hanya `rtsp://` dan `rtsps://` yang diterima.
+Password disimpan di `data/settings.json` (izin 600) dan tidak pernah dikirim balik ke browser.
+Di jendela **Perbesar** ada tombol **Ambil gambar** yang menyimpan frame saat ini sebagai PNG.
+Kamera langsung ikut dipantau (centang **Pantau**): dicek tiap interval pemantauan lewat RTSP DESCRIBE, hasilnya tampil di Pemantauan → Kesehatan (status, sejak kapan, codec, uptime 7/30 hari), dan alert Telegram dikirim bila tidak terhubung (dengan penyebab: timeout, port tertutup, atau login salah) serta saat pulih. Berkas baru: `camwatch.js`, `rtspprobe.js`.
+
+## Sidebar daftar kamera
+
+Di halaman kamera ada sidebar nama channel di sisi kiri, **tersembunyi (minimize) secara bawaan**. Buka dengan tombol `»` atau tekan **B**. Isinya semua kamera, dikelompokkan per NVR (termasuk "Kamera langsung"), dengan kolom cari. Klik nama kamera untuk menampilkannya **1x1** dengan stream utama; tombol ◀ ▶ atau tombol panah kiri/kanan pindah ke kamera sebelumnya/berikutnya. Tombol Zero channel atau 1x1…6x6 mengembalikan tampilan grid.
+
+## Berita acara serah terima switch
+
+Halaman `/handover` (tautan "Serah terima switch" di halaman Jaringan) membuat berita acara A4 per switch dari data SNMP terakhir: identitas switch, uptime, ringkasan port dan beban PoE, tabel port (perangkat/kamera tujuan beserta status rekamnya di NVR, link, kecepatan, status dan kelas PoE, tetangga LLDP, error), kolom centang "Cek" dan "Catatan" untuk pemeriksaan fisik, daftar temuan otomatis (port putus, gangguan PoE, kamera offline atau tidak merekam), dan tanda tangan Penyerah/Penerima/Mengetahui. Judul proyek, lokasi, tanggal, dan nama penandatangan diisi di bilah atas. Cetak lewat tombol **Cetak / Simpan PDF**. Port yang tampil adalah yang terpetakan atau aktif; centang "Tampilkan semua port" untuk semuanya.
+
+## Playback dan salinan bukti rekaman
+
+- **Playback** (`/playback`, tombol "Playback" di halaman kamera): pilih NVR, kamera, dan tanggal; daftar file rekaman dibaca dari NVR (Dahua). Klik **Putar** untuk memutar satu file, atau isi **Putar mulai jam** untuk melompat ke jam tertentu. Stream playback dibuat sementara di go2rtc dan dihapus otomatis (satu putaran per pengguna, maksimal 6 sekaligus, hilang setelah 30 menit).
+- **Salinan bukti** (`/evidence`, khusus admin): tombol **Bukti** pada daftar rekaman mengunduh file `.dav` asli dari NVR ke server (`data/evidence/<ID>/`). SHA-256 dihitung saat file mengalir dan dicatat bersama manifest (NVR, model, channel, waktu rekaman, jam NVR vs server, pembuat, IP, catatan).
+  - **Verifikasi** menghitung ulang SHA-256 dan membandingkannya dengan catatan; file yang berubah satu byte pun terdeteksi.
+  - **Log kustodi** (`custody.jsonl`) mencatat siapa membuat, memverifikasi, mengunduh, atau menghapus; tiap baris memuat hash baris sebelumnya, jadi pengubahan log terdeteksi (tab "Log kustodi" menampilkan status rantai).
+  - **Cetak berita acara**: halaman A4 berisi data sumber, hash, dan kolom tanda tangan.
+  - **MP4** (opsional): bila `ffmpeg` terpasang di server (`apt install ffmpeg`), tombol "Buat salinan MP4" membuat salinan untuk ditonton, dengan hash sendiri. Bukti utama tetap `.dav`.
+- Di **Pengaturan → Playback & salinan bukti**: izinkan pengguna biasa memutar rekaman (unduh tetap khusus admin) dan batas penyimpanan bukti (default 20 GB). Unduhan ditolak bila batas atau ruang disk tidak cukup.
+- Hanya NVR Dahua. Akun NVR yang dipakai perlu izin playback/backup.
+
+## CI/CD (cek otomatis dan deploy ke LXC)
+
+Panduan lengkap: [docs/CICD.md](docs/CICD.md). Ringkas: push/PR menjalankan CI (`.github/workflows/ci.yml`);
+tag `v*` menjalankan deploy lewat runner di host Proxmox (`scripts/deploy.sh 104`) dengan cadangan dan rollback otomatis.
+
 ## Pembaruan dari versi sebelumnya
 Timpa semua `*.js` (server, monitor, nvrhttp, network, alerts, snmpclient) dan folder `public/`, lalu mulai ulang layanan (`systemctl restart cctv`). Pengaturan lama (`data/settings.json`) otomatis dibaca sebagai "NVR 1" lengkap dengan password dan nama kameranya; akun pengguna tidak berubah.
 

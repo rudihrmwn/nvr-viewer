@@ -40,7 +40,7 @@
   .empty { padding:30px; text-align:center; color:var(--muted); }
 </style></head><body>
 <header><h1>Pemantauan NVR</h1><span class="sp"></span>
-  <a href="/">← Kamera</a><a href="/network">Jaringan &amp; PoE</a><a href="/report">Laporan uptime</a><a href="/settings" id="setLink" style="display:none">Pengaturan</a></header>
+  <a href="/">← Kamera</a><a href="/network">Jaringan &amp; PoE</a><a href="/playback">Playback</a><a href="/report">Laporan uptime</a><a href="/settings" id="setLink" style="display:none">Pengaturan</a></header>
 <main>
   <div class="tabs"><button class="on" id="tabRec">Rekaman</button><button id="tabHealth">Kesehatan NVR &amp; HDD</button><button id="tabDays">Hari rekaman</button></div>
 
@@ -64,6 +64,7 @@
   </section>
 
   <section id="vHealth" style="display:none"><div class="cards" id="cards"><div class="empty">Memuat...</div></div>
+    <div class="cards" id="camcards" style="margin-top:14px"></div>
     <p class="note">Beban CPU dan data SMART lengkap tidak tersedia lewat API Dahua yang dipakai; yang ditampilkan adalah status disk, suhu, dan penilaian kesehatan ringkas dari NVR bila ada.</p></section>
 </main>
 <script>
@@ -227,6 +228,27 @@ async function loadHealth() {
     box.appendChild(c);
   });
   if (!box.children.length) box.appendChild(el('div', 'empty', 'Belum ada NVR yang dipantau.'));
+  loadCamsStatus();
+}
+async function loadCamsStatus() {
+  const box = $('camcards'); box.innerHTML = '';
+  const d = await api('/app/api/cams/status').catch(() => null); if (!d || !d.cams.length) return;
+  const c = el('div', 'card2'); const h = el('h2'); h.appendChild(el('span', '', 'Kamera langsung (RTSP)'));
+  const bad = d.cams.filter((x) => x.watch && x.latest && !x.latest.up).length, nodata = d.cams.filter((x) => x.watch && !x.latest).length;
+  h.appendChild(el('span', 'badge ' + (bad ? 'crit' : nodata ? 'none' : 'ok'), bad ? bad + ' tidak terhubung' : nodata ? 'Belum ada data' : 'Semua terhubung')); c.appendChild(h);
+  const t = el('table'); const th = el('tr'); ['Kamera', 'Alamat', 'Status', 'Sejak', 'Video', 'Uptime 7 hr', 'Uptime 30 hr', 'Diperiksa'].forEach((x) => th.appendChild(el('th', '', x))); t.appendChild(th);
+  const pc = (v) => (v === null || v === undefined ? '-' : v + '%');
+  d.cams.forEach((k) => {
+    const l = k.latest, r = el('tr');
+    const st = !k.enabled ? el('td', 'note', 'Nonaktif') : !k.watch ? el('td', 'note', 'Tidak dipantau') : !l ? el('td', 'note', 'Belum diperiksa') : el('td', l.up ? 'good' : 'bad', l.up ? 'Terhubung' : 'Tidak terhubung');
+    if (l && !l.up && l.msg) st.appendChild(el('div', 'note', l.msg));
+    r.append(el('td', '', k.name), el('td', 'note', k.host), st, el('td', '', l ? ago(l.since) : '-'), el('td', '', l && l.up ? (l.video || '?') + (l.audio ? ' + ' + l.audio : '') : '-'),
+      el('td', k.uptime7 !== null && k.uptime7 < 95 ? 'warn' : '', pc(k.uptime7)), el('td', k.uptime30 !== null && k.uptime30 < 95 ? 'warn' : '', pc(k.uptime30)), el('td', 'note', l ? ago(l.t) : '-'));
+    t.appendChild(r);
+  });
+  c.appendChild(t);
+  if (d.events.length) { c.appendChild(el('p', 'note', 'Perubahan terakhir: ' + d.events.slice(0, 5).map((e) => `${e.name} ${e.up ? 'tersambung' : 'terputus'} (${new Date(e.t).toLocaleString('id-ID')})`).join(' · '))); }
+  box.appendChild(c);
 }
 
 (async () => {

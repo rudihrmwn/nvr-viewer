@@ -54,4 +54,27 @@ async function httpGetAuth(host, port, pathq, user, pass, opts) {
   return r;
 }
 
-module.exports = { httpGetAuth };
+// Unduhan besar: mengembalikan aliran jawaban (IncomingMessage) setelah login Digest/Basic; pemanggil wajib menghabiskan/menutupnya.
+function streamOnce(host, port, pathq, auth, timeout) {
+  return new Promise((resolve, reject) => {
+    const h = { 'User-Agent': 'cctv-monitor', Connection: 'close' }; if (auth) h.Authorization = auth;
+    const r = http.request({ host, port, path: pathq, method: 'GET', timeout, headers: h }, (res) => resolve({ res, req: r }));
+    r.on('timeout', () => r.destroy(Object.assign(new Error('timeout'), { code: 'ETIMEDOUT' })));
+    r.on('error', reject); r.end();
+  });
+}
+async function httpStreamAuth(host, port, pathq, user, pass, timeout = 30000) {
+  let s = await streamOnce(host, port, pathq, null, timeout);
+  if (s.res.statusCode !== 401) return s;
+  const hdrs = [].concat(s.res.headers['www-authenticate'] || []); s.res.resume();
+  const dig = hdrs.find((x) => /^digest/i.test(x));
+  if (dig) {
+    const ch = parseChallenge(dig);
+    if (ch.algorithm && !/^md5$/i.test(ch.algorithm)) throw Object.assign(new Error('algoritma login NVR tidak didukung: ' + ch.algorithm), { code: 'EALGO' });
+    return streamOnce(host, port, pathq, digestHeader('GET', pathq, ch, user, pass), timeout);
+  }
+  if (hdrs.some((x) => /^basic/i.test(x))) return streamOnce(host, port, pathq, 'Basic ' + Buffer.from(`${user}:${pass}`).toString('base64'), timeout);
+  return streamOnce(host, port, pathq, null, timeout);
+}
+
+module.exports = { httpGetAuth, httpStreamAuth, parseChallenge, digestHeader };

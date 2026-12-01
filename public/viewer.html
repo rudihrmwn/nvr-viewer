@@ -6,13 +6,29 @@
   body { margin:0; background:var(--bg); color:var(--text); overflow:hidden; font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
   header { height:var(--hh); display:flex; align-items:center; gap:8px; padding:0 8px; background:var(--panel); border-bottom:1px solid var(--line); }
   header h1 { font-size:13px; margin:0; font-weight:600; } header .sp { flex:1; }
+  header * { white-space:nowrap; } header { overflow:hidden; }
+  @media (max-width:1500px) { .clock { display:none; } } @media (max-width:1330px) { .who, #setBtn, #pbBtn { display:none !important; } }
   .clock, .pginfo, .who { color:var(--muted); font-variant-numeric:tabular-nums; font-size:12px; }
   .seg { display:flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
   .seg button { background:transparent; color:var(--text); border:0; padding:3px 9px; cursor:pointer; font-size:12px; } .seg button.on { background:var(--accent); }
   .btn { background:transparent; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:3px 9px; cursor:pointer; font-size:12px; text-decoration:none; }
   select.btn { background:var(--panel); max-width:200px; }
   .btn:hover { border-color:var(--accent); } .btn:disabled { opacity:.35; cursor:default; }
-  #grid { height:calc(100vh - var(--hh)); display:grid; gap:1px; background:#000; grid-template-columns:repeat(var(--c,var(--n,5)),minmax(0,1fr)); grid-template-rows:repeat(var(--r,var(--n,5)),minmax(0,1fr)); }
+  #wrap { display:flex; height:calc(100vh - var(--hh)); }
+  #side { flex:none; width:232px; background:var(--panel); border-right:1px solid var(--line); display:flex; flex-direction:column; min-height:0; transition:width .15s; }
+  #side.min { width:30px; align-items:center; }
+  #side .sh { display:flex; align-items:center; gap:6px; padding:6px 8px; font-size:12px; font-weight:600; border-bottom:1px solid var(--line); width:100%; }
+  #side .sh .t { flex:1; } #side.min .sh { flex-direction:column; padding:6px 0; border-bottom:0; gap:10px; }
+  #side.min .sh .t { writing-mode:vertical-rl; flex:none; color:var(--muted); font-weight:500; letter-spacing:.5px; }
+  #side button.tg { background:transparent; border:1px solid var(--line); color:var(--text); border-radius:6px; width:22px; height:22px; cursor:pointer; font-size:12px; padding:0; line-height:1; } #side button.tg:hover { border-color:var(--accent); }
+  #side.min #sideQ, #side.min #sideList { display:none; }
+  #sideQ { margin:6px 8px; padding:4px 7px; background:#0b0e13; color:var(--text); border:1px solid var(--line); border-radius:6px; font-size:12px; width:calc(100% - 16px); } #sideQ:focus { outline:none; border-color:var(--accent); }
+  #sideList { flex:1; overflow:auto; padding:0 4px 8px; min-height:0; }
+  #sideList h3 { font-size:11px; color:var(--muted); font-weight:600; margin:10px 6px 3px; text-transform:uppercase; letter-spacing:.4px; }
+  #sideList .it { display:block; width:100%; text-align:left; background:transparent; color:var(--text); border:0; border-radius:5px; padding:4px 8px; font-size:12px; cursor:pointer; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  #sideList .it:hover { background:#1c2230; } #sideList .it.on { background:var(--accent); color:#fff; }
+  #sideList .none { color:var(--muted); font-size:12px; padding:8px; }
+  #grid { flex:1; min-width:0; height:100%; display:grid; gap:1px; background:#000; grid-template-columns:repeat(var(--c,var(--n,5)),minmax(0,1fr)); grid-template-rows:repeat(var(--r,var(--n,5)),minmax(0,1fr)); }
   .cell { position:relative; background:#000; overflow:hidden; min-width:0; min-height:0; outline:1px solid #14181f; outline-offset:-1px; }
   .cell iframe { position:absolute; inset:0; width:100%; height:100%; border:0; display:block; background:#000; }
   .label { position:absolute; left:3px; top:3px; background:rgba(0,0,0,.55); padding:1px 5px; border-radius:4px; font-size:11px; line-height:1.3; pointer-events:none; }
@@ -31,19 +47,20 @@
   <span class="sp"></span>
   <span class="clock" id="clock"></span>
   <span class="who" id="who"></span>
+  <a class="btn" href="/playback" id="pbBtn" style="display:none">Playback</a>
   <a class="btn" href="/monitor">Pemantauan</a>
   <a class="btn" href="/network">Jaringan</a>
   <a class="btn" id="setBtn" href="/settings" style="display:none">Pengaturan</a>
   <button class="btn" id="fsBtn" title="Layar penuh (F)">Layar penuh</button>
   <button class="btn" id="outBtn">Keluar</button>
 </header>
-<main id="grid"></main><div id="empty">Tidak ada kamera. Atur NVR dan jumlah channel di Pengaturan.</div>
-<div id="modal"><div class="bar"><strong id="mTitle"></strong><button class="btn" id="mClose">Tutup ✕</button></div><iframe id="mFrame" allowfullscreen></iframe></div>
+<div id="wrap"><aside id="side" class="min"><div class="sh"><button class="tg" id="sideTg" title="Daftar kamera (B)">»</button><span class="t">Kamera</span></div><input id="sideQ" type="search" placeholder="Cari kamera..." autocomplete="off"><div id="sideList"></div></aside><main id="grid"></main></div><div id="empty">Tidak ada kamera. Atur NVR dan jumlah channel di Pengaturan.</div>
+<div id="modal"><div class="bar"><strong id="mTitle"></strong><span><button class="btn" id="mSnap" title="Simpan gambar saat ini (PNG)">Ambil gambar</button> <button class="btn" id="mClose">Tutup ✕</button></span></div><iframe id="mFrame" allowfullscreen></iframe></div>
 <script>
 const $ = (id) => document.getElementById(id);
 const DEFAULT_N = 5, MODE = 'webrtc,mse,hls,mjpeg';
 const src = (s, ui = 0) => `cam.html?src=${encodeURIComponent(s)}&mode=${MODE}&ui=${ui}`; // cam.html: pemutar sendiri tanpa pesan error
-let CAMERAS = [], N = DEFAULT_N, page = 0, NVRS = [], VIEW = 'zero'; // tampilan bawaan: Zero channel 1 layar (bila ada)
+let CAMERAS = [], N = DEFAULT_N, page = 0, NVRS = [], VIEW = 'zero', SINGLE = null, ALL = []; // tampilan bawaan: Zero channel 1 layar (bila ada)
 function pickCameras() {
   const v = $('nvrSel').value;
   CAMERAS = v === 'all' || !v
@@ -78,7 +95,34 @@ function renderZero() {
   $('pginfo').textContent = ''; $('prev').disabled = true; $('next').disabled = true;
   [...$('nSeg').children].forEach((b) => b.classList.toggle('on', b.dataset.n === 'zero'));
 }
+// ----- sidebar nama channel: klik = tampil 1x1 -----
+function buildAll() { ALL = NVRS.flatMap((x) => x.cameras.map((c) => Object.assign({}, c, { group: x.name, name: c.name }))); }
+function drawSide() {
+  const box = $('sideList'), q = $('sideQ').value.trim().toLowerCase(); box.innerHTML = ''; let any = false;
+  NVRS.forEach((x) => {
+    const list = x.cameras.filter((c) => !q || c.name.toLowerCase().includes(q) || x.name.toLowerCase().includes(q)); if (!list.length) return; any = true;
+    if (NVRS.length > 1) { const h = document.createElement('h3'); h.textContent = x.name; box.appendChild(h); }
+    list.forEach((c) => { const b = document.createElement('button'); b.className = 'it' + (VIEW === 'single' && SINGLE && SINGLE.id === c.id ? ' on' : ''); b.textContent = c.name; b.title = c.name; b.onclick = () => showSingle(c); box.appendChild(b); });
+  });
+  if (!any) { const d = document.createElement('div'); d.className = 'none'; d.textContent = q ? 'Tidak ada yang cocok.' : 'Tidak ada kamera.'; box.appendChild(d); }
+}
+function showSingle(c) { SINGLE = ALL.find((x) => x.id === c.id) || c; VIEW = 'single'; render(); }
+function renderSingle() {
+  const c = SINGLE; $('grid').style.setProperty('--c', 1); $('grid').style.setProperty('--r', 1); $('grid').innerHTML = ''; $('empty').style.display = 'none';
+  const d = document.createElement('div'); d.className = 'cell';
+  const f = document.createElement('iframe'); f.src = src(c.hd || c.id, 1); f.allow = 'autoplay; fullscreen'; // 1x1: stream utama, dengan kontrol
+  const l = document.createElement('span'); l.className = 'label'; l.textContent = (NVRS.length > 1 && c.group ? c.group + ' · ' : '') + c.name;
+  const z = document.createElement('button'); z.className = 'zoom'; z.textContent = 'Perbesar'; z.onclick = () => openModal(c);
+  d.append(f, l, z); d.ondblclick = () => openModal(c); $('grid').appendChild(d);
+  const i = ALL.findIndex((x) => x.id === c.id); $('pginfo').textContent = `Kamera ${i + 1}/${ALL.length}`; $('prev').disabled = i <= 0; $('next').disabled = i < 0 || i >= ALL.length - 1;
+  [...$('nSeg').children].forEach((b) => b.classList.remove('on')); drawSide();
+}
+function setSide(open) { $('side').classList.toggle('min', !open); $('sideTg').textContent = open ? '«' : '»'; } // selalu mulai tersembunyi
+$('sideTg').onclick = () => setSide($('side').classList.contains('min'));
+$('sideQ').oninput = drawSide;
 function render() {
+  if (VIEW === 'single' && SINGLE) return renderSingle();
+  drawSide();
   if (zeroOn()) return renderZero();
   $('grid').style.removeProperty('--c'); $('grid').style.removeProperty('--r');
   page = Math.min(page, pages() - 1);
@@ -98,7 +142,9 @@ function render() {
   [...$('nSeg').children].forEach((b) => b.classList.toggle('on', +b.dataset.n === N));
   try { localStorage.setItem('n', N); } catch {}
 }
-function go(d) { if (zeroOn()) return; const p = page + d; if (p >= 0 && p < pages()) { page = p; render(); } }
+function go(d) {
+  if (VIEW === 'single' && SINGLE) { const i = ALL.findIndex((x) => x.id === SINGLE.id) + d; if (i >= 0 && i < ALL.length) showSingle(ALL[i]); return; }
+  if (zeroOn()) return; const p = page + d; if (p >= 0 && p < pages()) { page = p; render(); } }
 $('prev').onclick = () => go(-1); $('next').onclick = () => go(1);
 [1, 2, 3, 4, 5, 6].forEach((n) => {
   const b = document.createElement('button'); b.textContent = `${n}x${n}`; b.dataset.n = n;
@@ -113,11 +159,26 @@ function addZeroButton() {
 function openModal(c) { $('mTitle').textContent = c.name; $('mFrame').src = src(c.hd || c.id, 1); $('modal').classList.add('open'); }
 function closeModal() { $('modal').classList.remove('open'); $('mFrame').src = 'about:blank'; }
 $('mClose').onclick = closeModal;
+// Ambil gambar: salin frame video yang sedang tampil ke PNG (iframe satu origin, jadi bisa dibaca)
+$('mSnap').onclick = () => {
+  try {
+    const v = $('mFrame').contentDocument.querySelector('video-stream video');
+    if (!v || !v.videoWidth) return alert('Belum ada gambar untuk diambil.');
+    const c = document.createElement('canvas'); c.width = v.videoWidth; c.height = v.videoHeight; c.getContext('2d').drawImage(v, 0, 0);
+    c.toBlob((b) => {
+      const t = new Date(), z = (n) => String(n).padStart(2, '0');
+      const a = document.createElement('a'); a.href = URL.createObjectURL(b);
+      a.download = `${$('mTitle').textContent.replace(/[^\w.-]+/g, '_')}_${t.getFullYear()}${z(t.getMonth() + 1)}${z(t.getDate())}-${z(t.getHours())}${z(t.getMinutes())}${z(t.getSeconds())}.png`;
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    }, 'image/png');
+  } catch { alert('Gagal mengambil gambar.'); }
+};
 const toggleFs = () => document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
 $('fsBtn').onclick = toggleFs;
 $('outBtn').onclick = async () => { await fetch('/app/api/logout', { method: 'POST' }); location.href = '/login'; };
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape') closeModal(); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1);
+  if (e.target && e.target.tagName === 'INPUT') { if (e.key === 'Escape') { e.target.blur(); } return; }
+  if (e.key === 'Escape') closeModal(); else if (e.key.toLowerCase() === 'b') setSide($('side').classList.contains('min')); else if (e.key === 'ArrowLeft') go(-1); else if (e.key === 'ArrowRight') go(1);
   else if (e.key.toLowerCase() === 'f') toggleFs();
 });
 setInterval(() => ($('clock').textContent = new Date().toLocaleString('id-ID')), 1000);
@@ -127,6 +188,7 @@ setInterval(() => api('/app/api/me').catch(() => {}), 300000);
 (async () => {
   const me = await (await api('/app/api/me')).json();
   $('who').textContent = me.user; if (me.role === 'admin') $('setBtn').style.display = '';
+  if (me.role === 'admin') $('pbBtn').style.display = ''; else fetch('/app/api/playback/config').then((r) => r.json()).then((c) => { if (c.viewers) $('pbBtn').style.display = ''; }).catch(() => {});
   NVRS = (await (await api('/app/api/cameras')).json()).nvrs;
   const sel = $('nvrSel');
   if (NVRS.length > 1) {
@@ -136,6 +198,6 @@ setInterval(() => api('/app/api/me').catch(() => {}), 300000);
     try { const saved = localStorage.getItem('nvr'); if (saved && [...sel.options].some((o) => o.value === saved)) sel.value = saved; } catch {}
   }
   if (NVRS.some((x) => x.zero)) addZeroButton();
-  pickCameras(); render();
+  buildAll(); pickCameras(); render();
 })();
 </script></body></html>

@@ -7,7 +7,7 @@ set -euo pipefail
 [ "$(id -u)" = 0 ] || { echo "Jalankan sebagai root."; exit 1; }
 HERE="$(cd "$(dirname "$0")" && pwd)"
 APP="${APP:-/opt/cctv}"
-for f in server.js monitor.js nvrhttp.js network.js alerts.js snmpclient.js; do [ -f "$HERE/$f" ] || { echo "$f tidak ada di $HERE"; exit 1; }; done; [ -d "$HERE/public" ] || { echo "folder public tidak ada di $HERE"; exit 1; }
+for f in server.js monitor.js nvrhttp.js network.js alerts.js snmpclient.js rtspprobe.js camwatch.js playback.js; do [ -f "$HERE/$f" ] || { echo "$f tidak ada di $HERE"; exit 1; }; done; [ -d "$HERE/public" ] || { echo "folder public tidak ada di $HERE"; exit 1; }
 
 case "$(uname -m)" in
   x86_64)  ARCH=amd64 ;;
@@ -38,7 +38,7 @@ echo ">> Menyalin program ke $APP"
 id cctv >/dev/null 2>&1 || useradd --system --home-dir "$APP" --shell /usr/sbin/nologin cctv
 mkdir -p "$APP/data"
 if ! [ "$HERE" -ef "$APP" ]; then
-  for f in server.js monitor.js nvrhttp.js network.js alerts.js snmpclient.js; do cp -f "$HERE/$f" "$APP/$f"; done
+  for f in server.js monitor.js nvrhttp.js network.js alerts.js snmpclient.js rtspprobe.js camwatch.js playback.js; do cp -f "$HERE/$f" "$APP/$f"; done
   rm -rf "$APP/public" && cp -r "$HERE/public" "$APP/public"
 fi
 

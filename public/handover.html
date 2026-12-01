@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Berita Acara Serah Terima Switch - CCTV</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #e5e7eb; color: #111827; font: 13px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  .tool { background: #111827; color: #f9fafb; padding: 10px 16px; display: flex; gap: 12px; align-items: flex-end; flex-wrap: wrap; }
+  .tool label { display: block; font-size: 11px; color: #9ca3af; margin-bottom: 3px; }
+  .tool input[type=text], .tool input[type=date] { background: #1f2937; color: #f9fafb; border: 1px solid #374151; border-radius: 6px; padding: 6px 8px; font: inherit; width: 170px; }
+  .tool button, .tool a { background: #2563eb; color: #fff; border: 0; border-radius: 6px; padding: 7px 14px; font: inherit; cursor: pointer; text-decoration: none; }
+  .tool a.ghost, .tool button.ghost { background: transparent; border: 1px solid #374151; color: #e5e7eb; }
+  .tool .sp { flex: 1; } .tool .chk { display: flex; align-items: center; gap: 6px; margin: 0; font-size: 13px; color: #e5e7eb; padding-bottom: 7px; }
+  .sws { background: #1f2937; color: #e5e7eb; padding: 8px 16px; display: flex; gap: 16px; flex-wrap: wrap; font-size: 13px; } .sws label { display: flex; gap: 6px; align-items: center; }
+  .paper { background: #fff; width: 210mm; min-height: 297mm; margin: 16px auto; padding: 16mm 15mm; box-shadow: 0 2px 12px rgba(0,0,0,.2); }
+  .paper + .paper { page-break-before: always; }
+  h1 { font-size: 19px; margin: 0 0 2px; text-align: center; letter-spacing: .3px; } h2 { font-size: 14px; margin: 14px 0 6px; border-bottom: 1px solid #d1d5db; padding-bottom: 3px; }
+  .sub { color: #4b5563; margin: 0 0 10px; text-align: center; }
+  table { width: 100%; border-collapse: collapse; font-size: 11.5px; } th, td { border: 1px solid #d1d5db; padding: 3px 6px; text-align: left; vertical-align: top; }
+  th { background: #f3f4f6; } thead { display: table-header-group; } tr { page-break-inside: avoid; }
+  table.info th { width: 25%; font-weight: 600; } table.info td { width: 25%; }
+  .ok { color: #15803d; } .warn { color: #b45309; } .bad { color: #b91c1c; font-weight: 600; } .mut { color: #6b7280; font-size: 10.5px; }
+  .box { width: 13px; height: 13px; border: 1.3px solid #111827; display: inline-block; vertical-align: middle; }
+  .kpis { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 8px 0; } .kpi { border: 1px solid #d1d5db; border-radius: 6px; padding: 6px 8px; } .kpi b { display: block; font-size: 17px; } .kpi span { font-size: 10.5px; color: #4b5563; }
+  .find { margin: 6px 0 0; padding-left: 18px; } .find li { margin: 2px 0; }
+  .sign { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin-top: 24px; text-align: center; font-size: 12px; page-break-inside: avoid; }
+  .sign div { padding-top: 56px; border-top: 1px solid #111827; } .sign small { display: block; color: #4b5563; margin-top: 2px; }
+  .note { font-size: 10.5px; color: #4b5563; margin-top: 10px; } .empty { padding: 30px; text-align: center; color: #6b7280; }
+  @page { size: A4; margin: 0; }
+  @media print {
+    body { background: #fff; } .tool, .sws { display: none; }
+    .paper { box-shadow: none; margin: 0; width: auto; min-height: 0; padding: 14mm 14mm; }
+  }
+  @media (max-width: 800px) { .paper { width: auto; margin: 0; padding: 14px; } .kpis { grid-template-columns: repeat(2, 1fr); } }
+</style></head><body>
+<div class="tool">
+  <div><label for="proj">Pekerjaan / proyek</label><input type="text" id="proj" placeholder="mis. Pemasangan CCTV Gedung A"></div>
+  <div><label for="loc">Lokasi</label><input type="text" id="loc"></div>
+  <div><label for="tgl">Tanggal</label><input type="date" id="tgl"></div>
+  <div><label for="p1">Penyerah</label><input type="text" id="p1"></div>
+  <div><label for="p2">Penerima</label><input type="text" id="p2"></div>
+  <div><label for="p3">Mengetahui</label><input type="text" id="p3"></div>
+  <label class="chk"><input type="checkbox" id="empty"> Tampilkan semua port</label>
+  <button id="pr">Cetak / Simpan PDF</button><button class="ghost" id="rf">Muat ulang data</button>
+  <span class="sp"></span><a class="ghost" href="/network">← Jaringan</a>
+</div>
+<div class="sws" id="sws"></div>
+<div id="out"><div class="empty">Memuat...</div></div>
+<script>
+const $ = (id) => document.getElementById(id);
+const pad = (n) => String(n).padStart(2, '0');
+const MON = ['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'];
+const tglID = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s || ''); return m ? `${+m[3]} ${MON[+m[2] - 1]} ${m[1]}` : ''; };
+const el = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x !== undefined) e.textContent = x; return e; };
+const dur = (s) => { if (s === null || s === undefined) return '-'; const d = Math.floor(s / 86400), h = Math.floor((s % 86400) / 3600), m = Math.floor((s % 3600) / 60); return d ? `${d} hari ${h} jam` : h ? `${h} jam ${m} mnt` : `${m} mnt`; };
+const stamp = (t) => { const d = new Date(t); return `${d.getDate()} ${MON[d.getMonth()]} ${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+async function api(url) { const r = await fetch(url); if (r.status === 401) { location.href = '/login'; throw new Error('login'); } return r.json(); }
+let NET = null, HEALTH = null;
+const SAVE = ['proj', 'loc', 'p1', 'p2', 'p3'];
+try { const q = JSON.parse(localStorage.getItem('handover') || '{}'); SAVE.forEach((k) => { if (q[k]) $(k).value = q[k]; }); } catch {}
+$('tgl').value = new Date().toISOString().slice(0, 10);
+const keep = () => { try { const o = {}; SAVE.forEach((k) => (o[k] = $(k).value)); localStorage.setItem('handover', JSON.stringify(o)); } catch {} };
+
+async function load() {
+  [NET, HEALTH] = await Promise.all([api('/app/api/network'), api('/app/api/monitor/health').catch(() => ({ nvrs: [] }))]);
+  const box = $('sws'); box.innerHTML = '';
+  if (!NET.switches.length) { box.style.display = 'none'; $('out').innerHTML = '<div class="empty">Belum ada switch. Tambahkan di Pengaturan → Switch (SNMP).</div>'; return; }
+  NET.switches.forEach((s) => { const l = el('label'), c = document.createElement('input'); c.type = 'checkbox'; c.checked = s.monitor; c.dataset.id = s.id; c.onchange = render; l.append(c, s.name + ' (' + s.host + ')'); box.appendChild(l); });
+  render();
+}
+function target(sw, p) {
+  const m = p.map; if (!m) return { text: p.alias || '', kind: '' };
+  if (m.kind === 'camera') {
+    const [nid, ch] = String(m.ref).split(':'), n = HEALTH.nvrs.find((x) => x.id === +nid), cam = n && n.latest && n.latest.cams ? n.latest.cams.find((c) => c.ch === +ch) : null;
+    const st = cam ? ({ R: ['merekam', 'ok'], N: ['online, tidak merekam', 'warn'], O: ['offline', 'bad'] }[cam.code] || ['', '']) : ['', ''];
+    return { text: m.label || (n ? `Kamera ${ch}` : 'Kamera'), kind: `Kamera · ${n ? n.name : 'NVR ' + nid} ch ${ch}`, st: st[0], cls: st[1] };
+  }
+  if (m.kind === 'nvr') { const n = HEALTH.nvrs.find((x) => x.id === +m.ref); return { text: m.label || (n ? n.name : 'NVR'), kind: 'NVR' }; }
+  if (m.kind === 'switch') { const o = NET.switches.find((x) => x.id === +m.ref); return { text: m.label || (o ? o.name : 'Switch'), kind: 'Switch (uplink)' }; }
+  return { text: m.label || 'Perangkat', kind: 'Lainnya' };
+}
+function paper(sw) {
+  const lt = sw.latest, d = el('div', 'paper');
+  d.appendChild(el('h1', '', 'BERITA ACARA SERAH TERIMA')); d.appendChild(el('div', 'sub', `Switch ${sw.name} · ${$('proj').value || 'Sistem CCTV'}`));
+  if (!lt) { d.appendChild(el('div', 'empty', 'Belum ada data SNMP untuk switch ini. Jalankan "Cek sekarang" di halaman Jaringan.')); return d; }
+  const info = el('table', 'info'); const row = (a, b, c, e) => { const r = el('tr'); r.append(el('th', '', a), el('td', '', b), el('th', '', c), el('td', '', e)); info.appendChild(r); };
+  row('Nama switch', lt.name || sw.name, 'Alamat IP', sw.host); row('Lokasi', $('loc').value || '-', 'Tanggal serah terima', tglID($('tgl').value) || '-');
+  row('Perangkat', lt.descr || '-', 'Aktif sejak (uptime)', dur(lt.uptimeSec)); row('Data SNMP diambil', stamp(lt.t) + (lt.up ? '' : ' (switch tidak terjangkau, data terakhir)'), 'Status switch', lt.up ? 'Terhubung' : 'TIDAK TERJANGKAU');
+  d.appendChild(info);
+  const ports = lt.ports || [], mapped = ports.filter((p) => p.map), up = ports.filter((p) => p.up), poeOn = ports.filter((p) => p.poe && p.poe.det === 3);
+  const k = el('div', 'kpis'), kp = (v, l) => { const x = el('div', 'kpi'); x.append(el('b', '', v), el('span', '', l)); k.appendChild(x); };
+  kp(ports.length, 'port fisik'); kp(`${up.length} aktif / ${ports.length - up.length} putus`, 'status link'); kp(mapped.length, 'port terpetakan');
+  kp(lt.poeMain ? `${lt.poeMain.cons} / ${lt.poeMain.w} W` : (lt.hasPoe ? `${poeOn.length} port PoE aktif` : '-'), lt.poeMain ? 'beban PoE / anggaran' : 'PoE'); d.appendChild(k);
+
+  d.appendChild(el('h2', '', 'Daftar port'));
+  const all = $('empty').checked, rows = ports.filter((p) => all || p.map || p.up);
+  const t = el('table'); const hr = el('tr'); ['No', 'Port', 'Perangkat / tujuan', 'Link', 'Kecepatan', 'PoE', 'Err', 'Cek', 'Catatan'].forEach((h) => hr.appendChild(el('th', '', h))); const th = el('thead'); th.appendChild(hr); t.appendChild(th);
+  const tb = el('tbody'); const finds = [];
+  rows.forEach((p, i) => {
+    const tg = target(sw, p), r = el('tr'); r.appendChild(el('td', '', i + 1)); r.appendChild(el('td', '', p.name));
+    const c = el('td'); c.appendChild(document.createTextNode(tg.text || (p.up ? '(belum dipetakan)' : ''))); if (tg.kind) c.appendChild(el('div', 'mut', tg.kind + (tg.st ? ' · ' : ''))); if (tg.st) c.lastChild.appendChild(el('span', tg.cls, tg.st));
+    if (p.lldp && p.lldp.sys) c.appendChild(el('div', 'mut', 'LLDP: ' + p.lldp.sys + (p.lldp.port ? ' / ' + p.lldp.port : ''))); r.appendChild(c);
+    r.appendChild(el('td', p.up ? 'ok' : (p.map ? 'bad' : 'mut'), p.up ? 'Up' : (p.admin ? 'Down' : 'Nonaktif')));
+    r.appendChild(el('td', '', p.up && p.speed ? (p.speed >= 1000 ? p.speed / 1000 + ' Gbps' : p.speed + ' Mbps') : '-'));
+    r.appendChild(el('td', p.poe && (p.poe.det === 4 || p.poe.det === 6) ? 'bad' : '', p.poe ? p.poe.detText + (p.poe.det === 3 && p.poe.cls !== null && p.poe.cls !== undefined ? ' (kelas ' + p.poe.cls + ')' : '') : '-'));
+    r.appendChild(el('td', p.errIn >= 100 ? 'warn' : '', p.errIn || 0)); const ck = el('td'); ck.appendChild(el('span', 'box')); r.appendChild(ck); r.appendChild(el('td', ''));
+    tb.appendChild(r);
+    if (p.map && p.map.kind !== undefined && !p.up) finds.push(`Port ${p.name}${tg.text ? ' (' + tg.text + ')' : ''} putus.`);
+    if (p.poe && (p.poe.det === 4 || p.poe.det === 6)) finds.push(`PoE port ${p.name}: ${p.poe.detText}.`);
+    if (p.map && tg.cls === 'bad') finds.push(`Kamera di port ${p.name} (${tg.text}) offline di NVR.`);
+    if (p.map && tg.cls === 'warn') finds.push(`Kamera di port ${p.name} (${tg.text}) online tetapi tidak merekam.`);
+  });
+  if (!rows.length) { const r = el('tr'), td = el('td', 'mut', 'Tidak ada port terpetakan atau aktif. Centang "Tampilkan semua port" atau petakan port di Pengaturan.'); td.colSpan = 9; r.appendChild(td); tb.appendChild(r); }
+  t.appendChild(tb); d.appendChild(t);
+  if (lt.poeMain && lt.poeMain.status === 3) finds.push('Catu daya PoE switch melaporkan gangguan.');
+  d.appendChild(el('h2', '', 'Temuan saat serah terima'));
+  if (finds.length) { const u = el('ul', 'find'); finds.forEach((f) => u.appendChild(el('li', 'bad', f))); d.appendChild(u); } else d.appendChild(el('div', 'ok', 'Tidak ada temuan: semua port terpetakan dalam keadaan normal pada saat data diambil.'));
+  d.appendChild(el('div', 'note', 'Data kondisi diambil otomatis lewat SNMP pada waktu yang tertera di atas. Daya per port tidak tersedia dari switch (standar MIB); yang ditampilkan status deteksi dan kelas PoE serta total beban. Kolom "Cek" dan "Catatan" diisi saat pemeriksaan fisik bersama.'));
+  const sg = el('div', 'sign'); [['Penyerah', $('p1').value], ['Penerima', $('p2').value], ['Mengetahui', $('p3').value]].forEach(([a, b]) => { const x = el('div'); x.append(b || '( ................................ )', el('small', '', a)); sg.appendChild(x); }); d.appendChild(sg);
+  return d;
+}
+function render() {
+  const out = $('out'); out.innerHTML = '';
+  const ids = [...document.querySelectorAll('#sws input:checked')].map((c) => +c.dataset.id);
+  const list = NET.switches.filter((s) => ids.includes(s.id));
+  if (!list.length) { out.appendChild(el('div', 'empty', 'Pilih minimal satu switch.')); return; }
+  list.forEach((s) => out.appendChild(paper(s)));
+}
+SAVE.concat(['tgl', 'empty']).forEach((k) => { $(k).addEventListener('input', () => { keep(); if (NET) render(); }); $(k).addEventListener('change', () => { if (NET) render(); }); });
+$('pr').onclick = () => window.print(); $('rf').onclick = load;
+load();
+</script></body></html>
