@@ -46,6 +46,11 @@
   #vpv .pc { background:#1d2a44; border:1px solid #2f4a7a; border-radius:4px; color:#dbe7ff; font-size:11px; cursor:pointer; overflow:hidden; padding:3px 5px; text-align:left; min-width:0; min-height:0; display:flex; flex-direction:column; justify-content:space-between; }
   #vpv .pc.sel { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent) inset; } #vpv .pc.nocam { color:#9ca3af; background:#171c27; } #vpv .pc small { color:#8aa0c8; }
   #vm .panel { border:1px solid var(--line); border-radius:8px; padding:10px; font-size:13px; } #vm .panel .none { color:var(--muted); font-size:12px; }
+  #vm .pk { border:1px solid var(--line); border-radius:6px; background:#0b0e13; max-height:210px; overflow:auto; margin-top:4px; }
+  #vm .pk h4 { margin:0; padding:4px 8px; font-size:10px; font-weight:600; color:var(--muted); text-transform:uppercase; letter-spacing:.04em; background:#11151c; position:sticky; top:0; }
+  #vm .pk button { display:block; width:100%; text-align:left; background:none; border:0; color:var(--text); padding:5px 8px; font:inherit; font-size:13px; cursor:pointer; }
+  #vm .pk button:hover, #vm .pk button.hi { background:#1d2a44; } #vm .pk button.cur { color:var(--accent); font-weight:600; } #vm .pk .nf { padding:8px; color:var(--muted); font-size:12px; }
+  #vpv .pc.drag { opacity:.4; } #vpv .pc.over { border-color:#22c55e; box-shadow:0 0 0 2px #22c55e inset; } #vpv .pc[draggable=true] { cursor:grab; }
   #vm .stp { display:flex; align-items:center; gap:6px; margin:6px 0; } #vm .stp b { min-width:28px; text-align:center; }
   #vm .acts { display:flex; gap:8px; flex-wrap:wrap; margin-top:14px; align-items:center; } #vm .acts .sp { flex:1; }
   #vm .msg { font-size:12px; } #vm .msg.err { color:#ef4444; } .btn.pri { background:var(--accent); border-color:var(--accent); color:#fff; } .btn.dng { border-color:#7f1d1d; color:#fca5a5; }
@@ -78,7 +83,7 @@
     <div class="s" style="width:84px"><label for="vCols">Kolom</label><input type="number" id="vCols" min="1" max="12"></div>
     <div class="s" style="width:84px"><label for="vRows">Baris</label><input type="number" id="vRows" min="1" max="12"></div>
     <div class="s"><button class="btn" id="vAuto" title="Isi kotak kosong dengan kamera yang belum dipakai">Isi otomatis</button></div></div>
-  <div class="two"><div><div id="vpv"></div><div style="font-size:11px;color:var(--muted);margin-top:6px">Klik <b>+</b> untuk menambah kotak, klik kotak untuk memilih kamera dan mengubah ukurannya.</div></div>
+  <div class="two"><div><div id="vpv"></div><div style="font-size:11px;color:var(--muted);margin-top:6px">Klik <b>+</b> untuk menambah kotak, klik kotak untuk memilih kamera dan mengubah ukurannya. <b>Seret</b> sebuah kotak ke kotak lain untuk menukar kameranya.</div></div>
     <div class="panel" id="vPanel"></div></div>
   <label class="chk" id="vShareL" style="display:none;margin-top:10px;font-size:13px;color:var(--text)"><input type="checkbox" id="vShare" style="margin-right:6px">Bagikan ke semua pengguna</label>
   <div class="acts"><button class="btn pri" id="vSave">Simpan</button><button class="btn" id="vSaveAs" style="display:none">Simpan sebagai baru</button><button class="btn dng" id="vDel" style="display:none">Hapus view</button><span class="msg" id="vMsg"></span><span class="sp"></span><button class="btn" id="vCancel">Batal</button></div>
@@ -256,7 +261,7 @@ function bigP(cols, rows, bigs) {
   for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) if (!used.has(y * 16 + x)) cells.push({ x, y, w: 1, h: 1, cam: null });
   return { cols, rows, cells };
 }
-let ED = null, MEIN = null;
+let ED = null, MEIN = null, DRAG = -1;
 const occ = (skip) => { const m = new Map(); ED.cells.forEach((c, i) => { if (i === skip) return; for (let a = c.x; a < c.x + c.w; a++) for (let b = c.y; b < c.y + c.h; b++) m.set(b * 16 + a, i); }); return m; };
 function vmsg(t, ok) { $('vMsg').textContent = t || ''; $('vMsg').className = 'msg' + (ok ? '' : ' err'); }
 function openEditor(v) {
@@ -285,7 +290,14 @@ function edDraw() {
   ED.cells.forEach((c, i) => {
     const b = document.createElement('div'); b.className = 'pc' + (i === ED.sel ? ' sel' : '') + (c.cam ? '' : ' nocam'); b.style.gridColumn = `${c.x + 1} / span ${c.w}`; b.style.gridRow = `${c.y + 1} / span ${c.h}`;
     const cam = c.cam ? LOOK.get(c.cam) : null; const t = document.createElement('span'); t.textContent = c.cam ? (cam ? cam.name : c.cam + ' (hilang)') : 'kosong';
-    const sm = document.createElement('small'); sm.textContent = `${c.w}x${c.h}`; b.append(t, sm); b.onclick = () => { ED.sel = i; edDraw(); }; pv.appendChild(b);
+    const sm = document.createElement('small'); sm.textContent = `${c.w}x${c.h}`; b.append(t, sm); b.onclick = () => { ED.sel = i; edDraw(); };
+    b.draggable = true; b.title = 'Seret ke kotak lain untuk menukar kamera';
+    b.addEventListener('dragstart', (e) => { DRAG = i; b.classList.add('drag'); e.dataTransfer.effectAllowed = 'move'; try { e.dataTransfer.setData('text/plain', String(i)); } catch {} });
+    b.addEventListener('dragend', () => { DRAG = -1; edDraw(); });
+    b.addEventListener('dragover', (e) => { if (DRAG < 0 || DRAG === i) return; e.preventDefault(); e.dataTransfer.dropEffect = 'move'; b.classList.add('over'); });
+    b.addEventListener('dragleave', () => b.classList.remove('over'));
+    b.addEventListener('drop', (e) => { e.preventDefault(); const a = DRAG; DRAG = -1; if (a < 0 || a === i) return; const x = ED.cells[a].cam; ED.cells[a].cam = c.cam; c.cam = x; ED.sel = i; vmsg('Kamera ditukar', true); edDraw(); });
+    pv.appendChild(b);
   });
   edPanel();
 }
@@ -294,7 +306,26 @@ function edPanel() {
   const c = ED.cells[ED.sel];
   if (!c) { const n = document.createElement('div'); n.className = 'none'; n.textContent = `${ED.cells.length} kotak. Pilih sebuah kotak untuk mengatur kamera dan ukurannya.`; P.appendChild(n); return; }
   const l = document.createElement('label'); l.textContent = 'Kamera di kotak ini'; P.appendChild(l);
-  const sel = camOptions(c.cam); sel.onchange = () => { c.cam = sel.value || null; edDraw(); }; P.appendChild(sel);
+  const q = document.createElement('input'); q.type = 'text'; q.placeholder = 'Cari kamera... (Enter = pilih teratas)'; q.autocomplete = 'off'; P.appendChild(q);
+  const pk = document.createElement('div'); pk.className = 'pk'; P.appendChild(pk);
+  const pick = (id) => { c.cam = id || null; edDraw(); };
+  const fill = () => {
+    const t = q.value.trim().toLowerCase(); pk.innerHTML = ''; let first = null, n = 0;
+    const add = (grp, label, id) => { const b = document.createElement('button'); b.textContent = label; if (c.cam === id) b.classList.add('cur'); b.onclick = () => pick(id); grp.appendChild(b); if (!first) first = b; n++; };
+    const box = document.createElement('div');
+    if (!t) { const b = document.createElement('button'); b.textContent = '(kosong)'; if (!c.cam) b.classList.add('cur'); b.onclick = () => pick(null); box.appendChild(b); }
+    NVRS.forEach((x) => {
+      const items = [];
+      if (x.zero) items.push(['Zero channel', x.zero.id]);
+      x.cameras.forEach((cm) => items.push([cm.name, cm.id]));
+      const m = items.filter(([nm]) => !t || (nm + ' ' + x.name).toLowerCase().includes(t));
+      if (!m.length) return; const h = document.createElement('h4'); h.textContent = x.name; box.appendChild(h); m.forEach(([nm, id]) => add(box, nm, id));
+    });
+    if (!n) { const d = document.createElement('div'); d.className = 'nf'; d.textContent = 'Tidak ada kamera cocok'; box.appendChild(d); }
+    pk.appendChild(box); if (first) first.classList.add('hi'); fill.first = first;
+  };
+  q.oninput = fill; q.onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); if (fill.first) fill.first.click(); } };
+  fill(); const cur = pk.querySelector('.cur'); if (cur) cur.scrollIntoView({ block: 'nearest' });
   const mk = (label, key, max) => {
     const r = document.createElement('div'); r.className = 'stp'; const t = document.createElement('span'); t.textContent = label; t.style.minWidth = '56px';
     const m = document.createElement('button'); m.className = 'btn'; m.textContent = '−'; const v = document.createElement('b'); v.textContent = c[key]; const p = document.createElement('button'); p.className = 'btn'; p.textContent = '+';
