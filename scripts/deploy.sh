@@ -3,7 +3,7 @@
 # Alur: cadangkan versi lama di container -> kirim file -> restart -> cek sehat -> rollback otomatis bila gagal.
 set -euo pipefail
 CT="${1:-104}"; SRC="${2:-$(cd "$(dirname "$0")/.." && pwd)}"; APP=/opt/cctv; PORT="${PORT:-8080}"
-FILES="server.js monitor.js nvrhttp.js network.js alerts.js snmpclient.js rtspprobe.js camwatch.js playback.js"
+FILES="server.js monitor.js nvrhttp.js network.js alerts.js snmpclient.js rtspprobe.js camwatch.js playback.js nvrlog.js"
 for f in $FILES; do [ -f "$SRC/$f" ] || { echo "File $f tidak ada di $SRC"; exit 1; }; done
 [ -d "$SRC/public" ] || { echo "Folder public tidak ada"; exit 1; }
 STAMP=$(date +%Y%m%d-%H%M%S); BK=/opt/cctv-backup/$STAMP

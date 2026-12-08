@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Log &amp; Alarm NVR - CCTV</title><link rel="stylesheet" href="/app/style.css">
+<style>
+  header { display:flex; align-items:center; gap:12px; padding:10px 16px; background:var(--panel); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  header h1 { font-size:16px; margin:0; } header .sp { flex:1; } header a { color:var(--text); font-size:13px; text-decoration:none; border:1px solid var(--line); padding:4px 10px; border-radius:8px; } header a:hover { border-color:var(--accent); }
+  main { max-width:1280px; margin:0 auto; padding:16px; }
+  .bar { display:flex; gap:10px; align-items:flex-end; flex-wrap:wrap; margin-bottom:12px; } .bar > div { min-width:130px; } .bar label { margin:0 0 4px; } .bar .w2 { min-width:200px; flex:1; }
+  .chips { display:flex; gap:6px; flex-wrap:wrap; margin:8px 0; } .chips button { background:var(--panel); border:1px solid var(--line); color:var(--text); padding:3px 10px; font-size:12px; border-radius:999px; } .chips button.on { border-color:var(--accent); color:#fff; background:#1d2a44; }
+  table { width:100%; border-collapse:collapse; font-size:13px; } th, td { border-bottom:1px solid var(--line); padding:6px 8px; text-align:left; vertical-align:top; } th { color:var(--muted); font-weight:500; font-size:12px; position:sticky; top:0; background:var(--bg); }
+  td.t { white-space:nowrap; color:var(--muted); } td.d { color:#c3c9d4; word-break:break-word; max-width:560px; }
+  .lv1 td:first-child { box-shadow:inset 3px 0 #f59e0b; } .lv2 td:first-child { box-shadow:inset 3px 0 #ef4444; }
+  .tag { font-size:11px; border:1px solid var(--line); border-radius:6px; padding:1px 6px; color:var(--muted); }
+  .note { color:var(--muted); font-size:12px; margin:6px 0; } .err { color:var(--bad); }
+  details { margin:14px 0; border:1px solid var(--line); border-radius:10px; padding:10px 14px; background:var(--panel); } summary { cursor:pointer; font-size:14px; }
+  .cats { display:flex; gap:14px; flex-wrap:wrap; margin:8px 0; } .cats label { display:flex; gap:6px; align-items:center; color:var(--text); margin:0; font-size:13px; } .cats input { width:auto; }
+  pre { background:#0b0e13; border:1px solid var(--line); border-radius:8px; padding:10px; overflow:auto; max-height:300px; font-size:12px; white-space:pre-wrap; word-break:break-all; }
+</style></head><body>
+<header><h1>Log &amp; Alarm NVR</h1><span class="sp"></span><a href="/">← Kamera</a><a href="/monitor">Pemantauan</a><a href="/network">Jaringan &amp; PoE</a><a href="/settings">Pengaturan</a></header>
+<main>
+  <div class="bar">
+    <div><label for="nvr">NVR</label><select id="nvr"></select></div>
+    <div><label for="from">Dari</label><input type="date" id="from"></div>
+    <div><label for="to">Sampai</label><input type="date" id="to"></div>
+    <div><label for="lv">Tingkat</label><select id="lv"><option value="0">Semua</option><option value="1">Perhatian dan serius</option><option value="2">Serius saja</option></select></div>
+    <div class="w2"><label for="q">Cari (jenis, pengguna, detail)</label><input type="text" id="q" autocomplete="off" placeholder="mis. login, 192.168, HDD"></div>
+    <div style="min-width:0"><button id="go">Tampilkan</button></div>
+    <div style="min-width:0"><button class="ghost" id="pull" title="Ambil log terbaru dari NVR sekarang">Ambil dari NVR</button></div>
+    <div style="min-width:0"><button class="ghost" id="csv">Unduh CSV</button></div>
+  </div>
+  <div class="chips" id="chips"></div>
+  <div class="note" id="info"></div>
+  <table><thead><tr><th>Waktu NVR</th><th>Kategori</th><th>Jenis</th><th>Pengguna</th><th>Detail</th></tr></thead><tbody id="rows"></tbody></table>
+
+  <details id="set"><summary>Pengaturan alert dan penyimpanan</summary>
+    <div class="cats"><label><input type="checkbox" id="sEn"> Baca log NVR tiap 5 menit</label></div>
+    <div class="note">Kirim ke Telegram bila ada kejadian baru bertingkat <b>perhatian/serius</b> pada kategori:</div>
+    <div class="cats" id="sCats"></div>
+    <div class="bar"><div style="min-width:0;width:140px"><label for="sDays">Simpan (hari)</label><input type="number" id="sDays" min="7" max="365"></div><div style="min-width:0"><button id="sSave">Simpan pengaturan</button></div></div>
+    <div class="note" id="sMsg"></div>
+  </details>
+  <details id="diag"><summary>Diagnosis (jawaban mentah log.cgi dari NVR)</summary>
+    <div class="note">Dipakai bila daftar kosong atau kolomnya tampak aneh: formatnya berbeda tiap model/firmware. Kirim isi di bawah ini untuk menyesuaikan pembaca log.</div>
+    <button class="ghost" id="rawBtn">Ambil jawaban mentah</button><pre id="raw" style="display:none"></pre>
+  </details>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+async function api(url, body) {
+  const r = await fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (r.status === 401) { location.href = '/login'; throw new Error('login'); }
+  if (r.status === 403) { location.href = '/'; throw new Error('forbidden'); }
+  const d = await r.json().catch(() => ({})); d._ok = r.ok; return d;
+}
+const pad = (n) => String(n).padStart(2, '0'), ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const LABEL = { akun: 'Akun', alarm: 'Alarm', penyimpanan: 'Penyimpanan', konfigurasi: 'Konfigurasi', sistem: 'Sistem', rekaman: 'Rekaman', lain: 'Lain' };
+let CAT = '', LAST = [], CATS = [];
+const nvrQ = () => $('nvr').value;
+function ago(ms) { if (!ms) return 'belum pernah'; const m = Math.round((Date.now() - ms) / 60000); return m < 1 ? 'baru saja' : m < 90 ? m + ' menit lalu' : Math.round(m / 60) + ' jam lalu'; }
+
+async function load() {
+  const p = new URLSearchParams({ nvr: nvrQ(), from: $('from').value, to: $('to').value, cat: CAT, q: $('q').value, lv: $('lv').value, limit: 500 });
+  const d = await api('/app/api/nvrlog?' + p);
+  if (!$('nvr').options.length) { (d.nvrs || []).forEach((n) => $('nvr').add(new Option(n.name, n.id))); if ($('nvr').options.length) return load(); }
+  CATS = d.cats || [];
+  const ch = $('chips'); ch.innerHTML = '';
+  [['', 'Semua']].concat(CATS.map((c) => [c, LABEL[c] || c])).forEach(([c, t]) => {
+    const b = document.createElement('button'); b.className = CAT === c ? 'on' : ''; b.textContent = t + (c && d.counts && d.counts[c] ? ` (${d.counts[c]})` : ''); b.onclick = () => { CAT = c; load(); }; ch.appendChild(b);
+  });
+  const tb = $('rows'); tb.innerHTML = ''; LAST = d.items || [];
+  LAST.forEach((e) => {
+    const tr = document.createElement('tr'); tr.className = 'lv' + e.lv;
+    const cells = [e.time, null, e.type, e.user, e.detail];
+    cells.forEach((v, i) => { const td = document.createElement('td'); if (i === 0) td.className = 't'; if (i === 4) td.className = 'd';
+      if (i === 1) { const s = document.createElement('span'); s.className = 'tag'; s.textContent = LABEL[e.cat] || e.cat; td.appendChild(s); } else td.textContent = v || ''; tr.appendChild(td); });
+    tb.appendChild(tr);
+  });
+  const st = (d.status || {})[nvrQ()] || {};
+  $('info').className = 'note';
+  $('info').textContent = `${d.total || 0} kejadian cocok${d.total > LAST.length ? ` (menampilkan ${LAST.length} terbaru)` : ''}. Terakhir dibaca dari NVR: ${ago(st.okT)}.`;
+  if (st.error) { const s = document.createElement('span'); s.className = 'err'; s.textContent = ' Gagal membaca NVR: ' + st.error; $('info').appendChild(s); }
+  if (!LAST.length && !st.error) $('info').textContent += ' Belum ada data: klik "Ambil dari NVR" atau tunggu pembacaan otomatis.';
+}
+$('go').onclick = load; $('nvr').onchange = load; $('lv').onchange = load;
+$('q').onkeydown = (e) => { if (e.key === 'Enter') load(); };
+$('pull').onclick = async () => {
+  $('pull').disabled = true; $('info').textContent = 'Mengambil dari NVR...';
+  const d = await api('/app/api/nvrlog/poll', { nvr: +nvrQ() }); $('pull').disabled = false;
+  await load(); if (d.error) { const s = document.createElement('span'); s.className = 'err'; s.textContent = ' ' + d.error; $('info').appendChild(s); }
+};
+$('csv').onclick = () => {
+  const q = (v) => '"' + String(v || '').replace(/"/g, '""') + '"';
+  const rows = [['Waktu NVR', 'Kategori', 'Jenis', 'Pengguna', 'Detail', 'Tingkat'].map(q).join(',')].concat(LAST.map((e) => [e.time, LABEL[e.cat] || e.cat, e.type, e.user, e.detail, ['info', 'perhatian', 'serius'][e.lv]].map(q).join(',')));
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob(['﻿' + rows.join('\r\n')], { type: 'text/csv;charset=utf-8' }));
+  a.download = `log-nvr-${$('nvr').selectedOptions[0] ? $('nvr').selectedOptions[0].text.replace(/[^\w-]+/g, '_') : 'nvr'}-${ymd(new Date())}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+};
+$('rawBtn').onclick = async () => {
+  $('rawBtn').disabled = true; const d = await api('/app/api/nvrlog/raw?nvr=' + nvrQ()); $('rawBtn').disabled = false;
+  const pre = $('raw'); pre.style.display = ''; pre.textContent = d.error ? 'Gagal: ' + d.error : (d.raw || '(jawaban kosong)');
+};
+async function loadSet() {
+  const d = await api('/app/api/nvrlog/settings'); $('sEn').checked = d.enabled !== false; $('sDays').value = d.retainDays || 60;
+  const box = $('sCats'); box.innerHTML = '';
+  (d.cats || []).forEach((c) => { const l = document.createElement('label'), i = document.createElement('input'); i.type = 'checkbox'; i.value = c; i.checked = (d.alertCats || []).includes(c); l.append(i, document.createTextNode(LABEL[c] || c)); box.appendChild(l); });
+}
+$('sSave').onclick = async () => {
+  const d = await api('/app/api/nvrlog/settings', { enabled: $('sEn').checked, retainDays: +$('sDays').value, alertCats: [...$('sCats').querySelectorAll('input:checked')].map((i) => i.value) });
+  $('sMsg').className = 'note' + (d._ok ? '' : ' err'); $('sMsg').textContent = d._ok ? 'Tersimpan.' : (d.error || 'Gagal menyimpan');
+};
+const t = new Date(); $('to').value = ymd(t); $('from').value = ymd(new Date(t.getTime() - 2 * 86400000));
+load(); loadSet();
+</script></body></html>

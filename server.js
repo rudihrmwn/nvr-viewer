@@ -55,6 +55,7 @@ delete settings.nvr; delete settings.names;
 settings.monitor = Object.assign({ intervalMin: 15 }, settings.monitor);
 settings.switches = Array.isArray(settings.switches) ? settings.switches : [];
 settings.cams = Array.isArray(settings.cams) ? settings.cams : []; // kamera langsung (RTSP), bukan dari NVR
+settings.nvrlog = Object.assign({ enabled: true, alertCats: ['akun', 'alarm', 'penyimpanan', 'konfigurasi'], retainDays: 60 }, settings.nvrlog);
 settings.playback = Object.assign({ viewers: false, capGB: 20 }, settings.playback); // viewers: pengguna biasa boleh memutar rekaman (unduh bukti tetap khusus admin)
 settings.telegram = Object.assign({ enabled: false, token: '', chatId: '', confirm: 2, repeatMin: 0, notifyRecover: true }, settings.telegram);
 if (process.env.PORT) settings.server.port = +process.env.PORT;
@@ -75,9 +76,10 @@ function log(s) {
 // ---------- pemantauan NVR ----------
 const { createMonitor } = require('./monitor');
 const { createNetwork } = require('./network');
-const { createAlerts } = require('./alerts');
+const { createAlerts, tgCall } = require('./alerts');
 const { createCamWatch } = require('./camwatch');
 const { createPlayback } = require('./playback');
+const { createNvrLog, CATS: LOG_CATS, DEFAULT_ALERT_CATS } = require('./nvrlog');
 let alerts = null;
 const runAlerts = () => { if (alerts) alerts.evaluate().catch((e) => log('[alert] ' + e.message)); };
 const monitor = createMonitor({ dataDir: DATA, getSettings: () => settings, log, onCycle: runAlerts });
@@ -88,6 +90,8 @@ const playback = createPlayback({ dataDir: DATA, getSettings: () => settings, lo
   getNvr: (id) => settings.nvrs.find((x) => x.id === id),
   getMeta: (id) => { const h = monitor.health().find((x) => x.id === id); const l = h && h.latest; return l ? { deviceType: l.deviceType, serial: l.serial, offsetSec: l.offsetSec } : {}; } });
 alerts = createAlerts({ dataDir: DATA, getSettings: () => settings, monitor, network, camwatch, log });
+const nvrlog = createNvrLog({ dataDir: DATA, getSettings: () => settings, log,
+  notify: async (text) => { const t = settings.telegram || {}; if (!t.enabled || !t.token || !t.chatId) return; await tgCall(t.token, 'sendMessage', { chat_id: t.chatId, text, parse_mode: 'HTML', disable_web_page_preview: true }); } });
 
 // ---------- konfigurasi go2rtc ----------
 const streamName = (nvr, n, hd) => `n${nvr.id}_cam${n}${hd ? '_hd' : ''}`;
@@ -547,6 +551,7 @@ async function handler(req, res) {
     if (req.method === 'GET' && p === '/handover') return sendFile(res, 'handover.html');
     if (req.method === 'GET' && p === '/network') return sendFile(res, 'network.html');
     if (req.method === 'GET' && p === '/playback') return admin || settings.playback.viewers ? sendFile(res, 'playback.html') : redirect(res, '/');
+    if (req.method === 'GET' && p === '/nvrlog') return admin ? sendFile(res, 'nvrlog.html') : redirect(res, '/');
     if (req.method === 'GET' && p === '/evidence') return admin ? sendFile(res, 'evidence.html') : redirect(res, '/');
     if (req.method === 'GET' && p === '/settings') return admin ? sendFile(res, 'settings.html') : redirect(res, '/');
 
@@ -603,6 +608,38 @@ async function handler(req, res) {
           return sendJSON(res, 200, { ok: true });
         }
         return sendJSON(res, 200, Object.assign({}, settings.playback, { ffmpeg: await playback.hasFfmpeg() }));
+      }
+      if (p.startsWith('/app/api/nvrlog')) {
+        if (!admin) return sendJSON(res, 403, { error: 'Log NVR hanya untuk admin' });
+        const q = url.searchParams, nvrOf = () => settings.nvrs.find((x) => x.id === +q.get('nvr'));
+        try {
+          if (p === '/app/api/nvrlog/settings') {
+            if (post) {
+              const b = await readBody(req), cats = Array.isArray(b.alertCats) ? b.alertCats.filter((c) => LOG_CATS.includes(c)) : DEFAULT_ALERT_CATS;
+              const days = Math.round(+b.retainDays);
+              if (!(days >= 7 && days <= 365)) return sendJSON(res, 400, { error: 'Lama simpan harus 7 sampai 365 hari' });
+              settings.nvrlog = { enabled: b.enabled !== false, alertCats: cats, retainDays: days };
+              writeJSON(FILES.settings, settings); try { fs.chmodSync(FILES.settings, 0o600); } catch {}
+              log(`[app] pengaturan log NVR diubah oleh ${s.user}`);
+              return sendJSON(res, 200, { ok: true });
+            }
+            return sendJSON(res, 200, Object.assign({ cats: LOG_CATS }, settings.nvrlog));
+          }
+          if (p === '/app/api/nvrlog/poll' && post) {
+            const b = await readBody(req), n = settings.nvrs.find((x) => x.id === +b.nvr); if (!n) return sendJSON(res, 404, { error: 'NVR tidak ditemukan' });
+            return sendJSON(res, 200, await nvrlog.pollOne(n.id));
+          }
+          if (p === '/app/api/nvrlog/raw') {
+            const n = nvrOf(); if (!n) return sendJSON(res, 404, { error: 'NVR tidak ditemukan' });
+            try { return sendJSON(res, 200, { raw: await nvrlog.raw(n) }); } catch (e) { return sendJSON(res, 200, { error: e.message }); }
+          }
+          if (p === '/app/api/nvrlog' && !post) {
+            const n = nvrOf(); const list = settings.nvrs.filter((x) => (x.brand || 'dahua') === 'dahua').map((x) => ({ id: x.id, name: x.name }));
+            if (!n) return sendJSON(res, 200, { nvrs: list, status: nvrlog.status(), cats: LOG_CATS, total: 0, items: [], counts: {} });
+            return sendJSON(res, 200, Object.assign({ nvrs: list, status: nvrlog.status(), cats: LOG_CATS }, nvrlog.query(n.id, { from: q.get('from'), to: q.get('to'), cat: q.get('cat'), q: q.get('q'), lv: q.get('lv'), limit: q.get('limit') })));
+          }
+        } catch (e) { return sendJSON(res, 500, { error: e.message }); }
+        return sendJSON(res, 404, { error: 'Tidak ditemukan' });
       }
       if (p.startsWith('/app/api/evidence')) {
         if (!admin) return sendJSON(res, 403, { error: 'Salinan bukti hanya untuk admin' });
@@ -871,6 +908,7 @@ if (process.argv.includes('--create-admin')) {
   monitor.start();
   network.start();
   camwatch.start();
+  nvrlog.start();
   server.listen(settings.server.port, settings.server.host, () => {
     const proto = useTLS ? 'https' : 'http';
     console.log(`\nCCTV Monitor berjalan di ${proto}://localhost:${settings.server.port}/`);

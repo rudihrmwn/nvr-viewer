@@ -93,7 +93,7 @@ Deploy tanpa tag (mis. memasang ulang `main`): **Actions → Deploy → Run work
 
 ### Yang dilakukan `deploy.sh`
 1. Menyalin versi lama ke `/opt/cctv-backup/<waktu>` di dalam container (disimpan 5 terakhir).
-2. Mengirim `server.js monitor.js nvrhttp.js network.js alerts.js snmpclient.js rtspprobe.js camwatch.js playback.js` dan `public/`.
+2. Mengirim `server.js monitor.js nvrhttp.js network.js alerts.js snmpclient.js rtspprobe.js camwatch.js playback.js nvrlog.js` dan `public/`.
 3. `systemctl restart cctv`, lalu mengecek `http://127.0.0.1:8080/login` hingga 20 detik.
 4. Bila tidak menjawab 200: otomatis mengembalikan cadangan dan job ditandai gagal.
 
