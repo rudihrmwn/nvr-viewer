@@ -57,7 +57,7 @@ settings.switches = Array.isArray(settings.switches) ? settings.switches : [];
 settings.cams = Array.isArray(settings.cams) ? settings.cams : []; // kamera langsung (RTSP), bukan dari NVR
 settings.nvrlog = Object.assign({ enabled: true, alertCats: ['akun', 'alarm', 'penyimpanan', 'konfigurasi'], retainDays: 60 }, settings.nvrlog);
 settings.playback = Object.assign({ viewers: false, capGB: 20 }, settings.playback); // viewers: pengguna biasa boleh memutar rekaman (unduh bukti tetap khusus admin)
-settings.telegram = Object.assign({ enabled: false, token: '', chatId: '', confirm: 2, repeatMin: 0, notifyRecover: true }, settings.telegram);
+settings.telegram = Object.assign({ enabled: false, token: '', chatId: '', confirm: 2, repeatMin: 0, notifyRecover: true, mute: { sources: [], types: [] } }, settings.telegram);
 if (process.env.PORT) settings.server.port = +process.env.PORT;
 let users = readJSON(FILES.users, {});
 
@@ -76,7 +76,7 @@ function log(s) {
 // ---------- pemantauan NVR ----------
 const { createMonitor } = require('./monitor');
 const { createNetwork } = require('./network');
-const { createAlerts, tgCall } = require('./alerts');
+const { createAlerts, tgCall, ALERT_TYPES, KIND_TYPES } = require('./alerts');
 const { createCamWatch } = require('./camwatch');
 const { createPlayback } = require('./playback');
 const { createNvrLog, CATS: LOG_CATS, DEFAULT_ALERT_CATS } = require('./nvrlog');
@@ -416,7 +416,16 @@ function cleanNetwork(b) {
   if (enabled && (!token || !chatId)) return { error: 'Untuk mengaktifkan Telegram, isi token bot dan Chat ID' };
   const confirm = [1, 2, 3].includes(+t.confirm) ? +t.confirm : 2;
   const repeatMin = [0, 60, 240, 720, 1440].includes(+t.repeatMin) ? +t.repeatMin : 0;
-  return { switches: out, telegram: { enabled, token, chatId, confirm, repeatMin, notifyRecover: t.notifyRecover !== false } };
+  const known = new Set(['cam'].concat(settings.nvrs.map((x) => 'nvr:' + x.id), out.map((x) => 'sw:' + x.id)));
+  const m = t.mute || {}, mute = t.mute === undefined ? (old.mute || { sources: [], types: [] }) : {
+    sources: Array.isArray(m.sources) ? [...new Set(m.sources.map(String).filter((x) => known.has(x)))] : [],
+    types: Array.isArray(m.types) ? [...new Set(m.types.map(String).filter((x) => ALERT_TYPES.includes(x)))] : [],
+    items: {} };
+  if (t.mute !== undefined) Object.entries(m.items && typeof m.items === 'object' ? m.items : {}).forEach(([k, v]) => {
+    if (!known.has(k) || !Array.isArray(v)) return; const ok = KIND_TYPES[k.split(':')[0]] || [];
+    const list = [...new Set(v.map(String).filter((x) => ok.includes(x)))]; if (list.length) mute.items[k] = list;
+  });
+  return { switches: out, telegram: { enabled, token, chatId, confirm, repeatMin, notifyRecover: t.notifyRecover !== false, mute } };
 }
 
 // ---------- ambil nama kamera dari NVR (HTTP API Dahua / Hikvision) ----------
@@ -785,7 +794,7 @@ async function handler(req, res) {
       if (p === '/app/api/network/config' && req.method === 'GET') {
         return sendJSON(res, 200, {
           switches: settings.switches.map(({ community, ...v }) => Object.assign(v, { hasCommunity: !!community })),
-          telegram: { enabled: settings.telegram.enabled, chatId: settings.telegram.chatId, hasToken: !!settings.telegram.token, confirm: settings.telegram.confirm, repeatMin: settings.telegram.repeatMin, notifyRecover: settings.telegram.notifyRecover },
+          telegram: { enabled: settings.telegram.enabled, chatId: settings.telegram.chatId, hasToken: !!settings.telegram.token, confirm: settings.telegram.confirm, repeatMin: settings.telegram.repeatMin, notifyRecover: settings.telegram.notifyRecover, mute: settings.telegram.mute || { sources: [], types: [] } },
           nvrs: settings.nvrs.map((v) => ({ id: v.id, name: v.name, channels: v.channels, names: v.names })),
         });
       }

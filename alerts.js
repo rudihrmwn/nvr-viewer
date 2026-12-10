@@ -21,12 +21,38 @@ function tgCall(token, method, body, timeout = 10000) {
   });
 }
 
+// Jenis alert (untuk filter di Pengaturan): kunci temuan -> kode jenis
+const KIND_TYPES = { nvr: ['nvr_down', 'hdd', 'clock', 'cam_off', 'cam_norec', 'log'], sw: ['sw_down', 'port_down', 'poe', 'port_err'], cam: ['cam_direct'] };
+const ALERT_TYPES = [].concat(KIND_TYPES.nvr, KIND_TYPES.sw, KIND_TYPES.cam);
+function typeOf(key) {
+  const k = String(key);
+  if (/^cam:/.test(k)) return 'cam_direct';
+  if (/^nvr:\d+:(down|auth)$/.test(k)) return 'nvr_down';
+  if (/^nvr:\d+:(disk:|nodisk)/.test(k)) return 'hdd';
+  if (/^nvr:\d+:clock$/.test(k)) return 'clock';
+  if (/^nvr:\d+:c\d+:off$/.test(k)) return 'cam_off';
+  if (/^nvr:\d+:c\d+:norec$/.test(k)) return 'cam_norec';
+  if (/^sw:\d+:down$/.test(k)) return 'sw_down';
+  if (/^sw:\d+:p\d+:down$/.test(k)) return 'port_down';
+  if (/^sw:\d+:(p\d+:poe|poemain|poebudget)$/.test(k)) return 'poe';
+  if (/^sw:\d+:p\d+:err$/.test(k)) return 'port_err';
+  return 'lain';
+}
+// Sumber alert: nvr:ID, sw:ID, atau "cam" (semua kamera langsung)
+const srcKey = (src) => (/^cam:/.test(src) ? 'cam' : src);
+function isMuted(mute, src, key) {
+  const m = mute || {};
+  const sk = srcKey(src), ty = typeOf(key);
+  return (Array.isArray(m.sources) && m.sources.includes(sk)) || (Array.isArray(m.types) && m.types.includes(ty))
+    || !!(m.items && Array.isArray(m.items[sk]) && m.items[sk].includes(ty)); // items: { 'nvr:1': ['hdd', ...] } = jenis yang dimatikan per perangkat
+}
+
 function createAlerts({ dataDir, getSettings, monitor, network, camwatch, log, send = tgCall }) {
   const stateFile = path.join(dataDir, 'alerts-state.json');
   let state = (() => { try { return JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch { return {}; } })();
   let busy = false, lastSend = null;
   const save = () => { try { fs.writeFileSync(stateFile + '.tmp', JSON.stringify(state)); fs.renameSync(stateFile + '.tmp', stateFile); } catch {} };
-  const cfg = () => Object.assign({ enabled: false, token: '', chatId: '', confirm: 2, repeatMin: 0, notifyRecover: true }, getSettings().telegram);
+  const cfg = () => Object.assign({ enabled: false, token: '', chatId: '', confirm: 2, repeatMin: 0, notifyRecover: true, mute: { sources: [], types: [] } }, getSettings().telegram);
 
   // ---- temuan dari NVR ----
   function nvrFindings() {
@@ -72,7 +98,9 @@ function createAlerts({ dataDir, getSettings, monitor, network, camwatch, log, s
       // Data lebih tua dari 3 interval (mis. server baru menyala) tidak dipakai: tidak memicu dan tidak menyelesaikan alert.
       const staleMs = Math.max(3 * ((getSettings().monitor && getSettings().monitor.intervalMin) || 15), 20) * 60000;
       const stale = new Set(Object.keys(srcT).filter((k) => now - srcT[k] > staleMs));
-      const all = a.out.concat(sw).filter((f) => !stale.has(f.src)), seen = new Set(), rootDown = new Set();
+      const mute = c.mute;
+      Object.keys(state).forEach((k) => { if (isMuted(mute, state[k].src, k)) delete state[k]; }); // dimatikan di filter: lupakan tanpa pesan "pulih"
+      const all = a.out.concat(sw).filter((f) => !stale.has(f.src) && !isMuted(mute, f.src, f.key)), seen = new Set(), rootDown = new Set();
       all.forEach((f) => { if (f.root) rootDown.add(f.src); });
 
       all.forEach((f) => {
@@ -129,4 +157,4 @@ function createAlerts({ dataDir, getSettings, monitor, network, camwatch, log, s
   return { evaluate, test, chats, status, _nvrFindings: nvrFindings };
 }
 
-module.exports = { createAlerts, tgCall };
+module.exports = { createAlerts, tgCall, ALERT_TYPES, KIND_TYPES, typeOf, isMuted };

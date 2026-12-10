@@ -71,6 +71,10 @@
     <div><label>Ingatkan lagi bila belum pulih</label><select id="tgRep"><option value="0">Tidak</option><option value="60">tiap 1 jam</option><option value="240">tiap 4 jam</option><option value="720">tiap 12 jam</option><option value="1440">tiap 24 jam</option></select></div>
   </div>
   <label class="chk" style="margin-top:8px"><input type="checkbox" id="tgRec" checked> Kirim juga pesan "pulih"</label>
+  <details style="margin-top:10px"><summary style="cursor:pointer;font-size:13px">Pilih alert yang dikirim (per perangkat)</summary>
+    <div style="font-size:12px;color:var(--muted);margin:8px 0 6px">Centang = dikirim ke Telegram. Yang tidak dicentang tidak dikirim (tetap tampil di halaman Pemantauan dan Jaringan).</div>
+    <div id="tgMat"></div>
+  </details>
   <div class="actions"><button class="ghost" id="tgFind">Cari Chat ID</button><button class="ghost" id="tgTest">Kirim pesan tes</button><span class="msg" id="tgm"></span></div>
   <div id="tgChats" class="actions"></div>
   <p class="hint" style="margin-top:10px">Konfirmasi 2 kali berarti masalah harus terlihat di dua pengecekan berturut-turut (bawaan 15 menit) sebelum dikirim, sehingga gangguan sesaat tidak membuat alarm palsu. NVR atau switch yang tidak terjangkau dikirim langsung.</p>
@@ -310,10 +314,29 @@ function addSwCard(v) {
   if (Object.keys(card._map).length) det.open = true;
   card.append(head, row, act, det); $('sws').appendChild(card); renderPortMap(card);
 }
+const TYPE_LABEL = { nvr_down: 'Tidak terjangkau', hdd: 'HDD', clock: 'Jam NVR', cam_off: 'Kamera offline', cam_norec: 'Tidak merekam', log: 'Log & alarm NVR', sw_down: 'Tidak terjangkau', port_down: 'Port putus', poe: 'PoE', port_err: 'Error paket', cam_direct: 'Kamera putus' };
+const KIND_T = { nvr: ['nvr_down', 'hdd', 'clock', 'cam_off', 'cam_norec', 'log'], sw: ['sw_down', 'port_down', 'poe', 'port_err'], cam: ['cam_direct'] };
+const unchecked = () => { const items = {}; document.querySelectorAll('#tgMat input').forEach((c) => { if (!c.checked) (items[c.dataset.src] = items[c.dataset.src] || []).push(c.value); }); return items; };
+function drawMatrix(mu) {
+  mu = mu || {}; const host = $('tgMat'); host.textContent = '';
+  const rows = (NCFG.nvrs || []).map((n) => ['nvr:' + n.id, /^nvr/i.test(n.name) ? n.name : 'NVR ' + n.name, 'nvr']).concat(NCFG.switches.filter((x) => x.id).map((x) => ['sw:' + x.id, /^(sw|switch)/i.test(x.name) ? x.name : 'Switch ' + x.name, 'sw']), [['cam', 'Kamera langsung', 'cam']]);
+  rows.forEach(([src, label, kind]) => {
+    const r = document.createElement('div'); r.style.cssText = 'display:flex;gap:14px;flex-wrap:wrap;align-items:center;padding:6px 0;border-top:1px solid var(--line)';
+    const h = document.createElement('b'); h.textContent = label + ' :'; h.style.cssText = 'min-width:150px;font-size:13px'; r.appendChild(h);
+    KIND_T[kind].forEach((ty) => {
+      const l = document.createElement('label'), c = document.createElement('input');
+      l.style.cssText = 'display:flex;gap:6px;align-items:center;margin:0;font-size:13px;color:var(--text)'; c.type = 'checkbox'; c.style.width = 'auto'; c.value = ty; c.dataset.src = src;
+      c.checked = !((mu.sources || []).includes(src) || (mu.types || []).includes(ty) || ((mu.items || {})[src] || []).includes(ty));
+      l.append(c, document.createTextNode(TYPE_LABEL[ty])); r.appendChild(l);
+    });
+    host.appendChild(r);
+  });
+}
 async function loadNet() {
   NCFG = await api('/app/api/network/config'); $('sws').textContent = '';
   NCFG.switches.forEach(addSwCard);
   const t = NCFG.telegram; $('tgOn').checked = !!t.enabled; $('tgChat').value = t.chatId || ''; $('tgConf').value = String(t.confirm); $('tgRep').value = String(t.repeatMin); $('tgRec').checked = t.notifyRecover !== false;
+  drawMatrix(t.mute);
   $('tgToken').placeholder = t.hasToken ? '(tersimpan, kosongkan bila tidak diubah)' : '123456789:AA...';
 }
 $('addSw').onclick = () => { if (NCFG) addSwCard(); };
@@ -332,7 +355,7 @@ $('tgTest').onclick = async () => {
 };
 $('saveNet').onclick = async () => {
   const sws = [...document.querySelectorAll('#sws .nvr')].map((c) => { const f = c._f; return { id: c._id, name: f.name.value, host: f.host.value, port: f.port.value, community: f.community.value, version: f.version.value, poeOffset: f.poeOffset.value, monitor: f.monitor.checked, ports: c._map }; });
-  const d = await api('/app/api/network/config', { switches: sws, telegram: { enabled: $('tgOn').checked, token: $('tgToken').value.trim(), chatId: $('tgChat').value.trim(), confirm: $('tgConf').value, repeatMin: $('tgRep').value, notifyRecover: $('tgRec').checked } });
+  const d = await api('/app/api/network/config', { switches: sws, telegram: { enabled: $('tgOn').checked, token: $('tgToken').value.trim(), chatId: $('tgChat').value.trim(), confirm: $('tgConf').value, repeatMin: $('tgRep').value, notifyRecover: $('tgRec').checked, mute: { sources: [], types: [], items: unchecked() } } });
   if (!d._ok) return say($('nm'), d.error || 'Gagal menyimpan', false);
   say($('nm'), 'Tersimpan. Data switch pertama muncul di halaman Jaringan setelah pengecekan berikutnya.', true); $('tgToken').value = ''; await loadNet();
 };

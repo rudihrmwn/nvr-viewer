@@ -124,6 +124,8 @@ function createNvrLog({ dataDir, getSettings, log, notify, fetcher = fetchLogs }
     saveSt();
     // alert hanya untuk kejadian baru (bukan pemuatan pertama) dan yang masih baru (<2 jam)
     if (!first && !(opts && opts.quiet) && notify) {
+      const mu = (getSettings().telegram || {}).mute || {};
+      if ((Array.isArray(mu.sources) && mu.sources.includes('nvr:' + id)) || (mu.items && Array.isArray(mu.items['nvr:' + id]) && mu.items['nvr:' + id].includes('log'))) return { added: fresh.length };
       const cats = cfg().alertCats || [];
       const hot = fresh.filter((e) => e.lv >= 1 && cats.includes(e.cat) && now - e.ts < 2 * 3600000);
       if (hot.length) {

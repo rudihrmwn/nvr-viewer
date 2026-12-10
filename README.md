@@ -116,6 +116,15 @@ Aplikasi membaca log NVR Dahua (`/cgi-bin/log.cgi`, hanya baca) tiap 5 menit dan
 - Format log berbeda tiap model dan firmware, dan kategori ditentukan dari kata kunci pada teks log. Bila daftar kosong atau kategorinya meleset, buka bagian **Diagnosis** di halaman itu untuk melihat jawaban mentah NVR.
 - Hanya Dahua. Log hanya dapat dilihat admin karena memuat nama pengguna dan alamat IP.
 
+## Memilih alert Telegram
+
+Pengaturan → Jaringan & Telegram → **Pilih alert yang dikirim (per perangkat)**. Tiap baris adalah satu perangkat dengan jenis alert miliknya:
+- **NVR:** tidak terjangkau, HDD, jam NVR, kamera offline, tidak merekam, log & alarm NVR
+- **Switch:** tidak terjangkau, port putus, PoE, error paket
+- **Kamera langsung:** kamera putus
+
+Centang = dikirim ke Telegram. Yang tidak dicentang tidak dikirim, tetapi tetap tampil di halaman Pemantauan dan Jaringan. Kategori log NVR yang dikirim (akun, alarm, penyimpanan, konfigurasi) dipilih di halaman Log & alarm NVR.
+
 ## Berita acara serah terima switch
 
 Halaman `/handover` (tautan "Serah terima switch" di halaman Jaringan) membuat berita acara A4 per switch dari data SNMP terakhir: identitas switch, uptime, ringkasan port dan beban PoE, tabel port (perangkat/kamera tujuan beserta status rekamnya di NVR, link, kecepatan, status dan kelas PoE, tetangga LLDP, error), kolom centang "Cek" dan "Catatan" untuk pemeriksaan fisik, daftar temuan otomatis (port putus, gangguan PoE, kamera offline atau tidak merekam), dan tanda tangan Penyerah/Penerima/Mengetahui. Judul proyek, lokasi, tanggal, dan nama penandatangan diisi di bilah atas. Cetak lewat tombol **Cetak / Simpan PDF**. Port yang tampil adalah yang terpetakan atau aktif; centang "Tampilkan semua port" untuk semuanya.
