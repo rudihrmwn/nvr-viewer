@@ -549,7 +549,7 @@ async function handler(req, res) {
     const s = getSession(req);
     if (!s) {
       if (isApi || p.startsWith('/api/')) return sendJSON(res, 401, { error: 'Belum login' });
-      return redirect(res, '/login' + (req.method === 'GET' && p !== '/' ? '?next=' + encodeURIComponent(p) : ''));
+      return redirect(res, '/login' + (req.method === 'GET' && p !== '/' ? '?next=' + encodeURIComponent(p + url.search) : ''));
     }
     const admin = s.role === 'admin';
     const post = req.method === 'POST';
@@ -561,6 +561,7 @@ async function handler(req, res) {
     if (req.method === 'GET' && p === '/report') return sendFile(res, 'report.html');
     if (req.method === 'GET' && p === '/handover') return sendFile(res, 'handover.html');
     if (req.method === 'GET' && p === '/network') return sendFile(res, 'network.html');
+    if (req.method === 'GET' && p === '/watch') return admin || settings.playback.viewers ? sendFile(res, 'watch.html') : redirect(res, '/');
     if (req.method === 'GET' && p === '/playback') return admin || settings.playback.viewers ? sendFile(res, 'playback.html') : redirect(res, '/');
     if (req.method === 'GET' && p === '/nvrlog') return admin ? sendFile(res, 'nvrlog.html') : redirect(res, '/');
     if (req.method === 'GET' && p === '/evidence') return admin ? sendFile(res, 'evidence.html') : redirect(res, '/');

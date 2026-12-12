@@ -31,7 +31,7 @@ const check = (name, good, got) => { console.log((good ? 'OK    ' : 'GAGAL ') + 
     r = await req('POST', '/app/api/login', { username: 'ci_admin', password: 'CiPassw0rd!x' }); check('login benar', r.s === 200 && !!r.c, r.s);
     const ck = r.c;
     for (const p of ['/app/api/cameras', '/app/api/monitor/health', '/app/api/network', '/app/api/playback/nvrs', '/app/api/views', '/app/api/nvrlog', '/app/api/nvrlog/settings', '/app/api/evidence', '/app/api/evidence/custody', '/app/api/config', '/app/api/users']) { r = await req('GET', p, null, ck); check('GET ' + p + ' (login)', r.s === 200, r.s); }
-    for (const p of ['/', '/settings', '/monitor', '/report', '/network', '/playback', '/evidence', '/handover', '/nvrlog']) { r = await req('GET', p, null, ck); check('halaman ' + p, r.s === 200, r.s); }
+    for (const p of ['/', '/settings', '/monitor', '/report', '/network', '/playback', '/evidence', '/handover', '/nvrlog', '/watch']) { r = await req('GET', p, null, ck); check('halaman ' + p, r.s === 200, r.s); }
   }
   if (fail) console.error('--- log server ---\n' + out);
   child.kill(); await wait(200); fs.rmSync(tmp, { recursive: true, force: true });

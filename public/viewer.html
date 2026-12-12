@@ -7,7 +7,7 @@
   header { height:var(--hh); display:flex; align-items:center; gap:8px; padding:0 8px; background:var(--panel); border-bottom:1px solid var(--line); }
   header h1 { font-size:13px; margin:0; font-weight:600; } header .sp { flex:1; }
   header * { white-space:nowrap; } header { overflow:hidden; }
-  @media (max-width:1500px) { .clock { display:none; } } @media (max-width:1330px) { .who, #setBtn, #pbBtn { display:none !important; } }
+  @media (max-width:1500px) { .clock { display:none; } } @media (max-width:1330px) { .who, #setBtn, #pbBtn, #logBtn { display:none !important; } }
   .clock, .pginfo, .who { color:var(--muted); font-variant-numeric:tabular-nums; font-size:12px; }
   .seg { display:flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
   .seg button { background:transparent; color:var(--text); border:0; padding:3px 9px; cursor:pointer; font-size:12px; } .seg button.on { background:var(--accent); }
@@ -70,6 +70,7 @@
   <span class="who" id="who"></span>
   <a class="btn" href="/playback" id="pbBtn" style="display:none">Playback</a>
   <a class="btn" href="/monitor">Pemantauan</a>
+  <a class="btn" href="/nvrlog" id="logBtn" style="display:none">Log &amp; alarm</a>
   <a class="btn" href="/network">Jaringan</a>
   <a class="btn" id="setBtn" href="/settings" style="display:none">Pengaturan</a>
   <button class="btn" id="fsBtn" title="Layar penuh (F)">Layar penuh</button>
@@ -405,7 +406,7 @@ setInterval(() => api('/app/api/me').catch(() => {}), 300000);
 
 (async () => {
   const me = await (await api('/app/api/me')).json();
-  MEIN = me; $('who').textContent = me.user; if (me.role === 'admin') $('setBtn').style.display = '';
+  MEIN = me; $('who').textContent = me.user; if (me.role === 'admin') { $('setBtn').style.display = ''; $('logBtn').style.display = ''; }
   if (me.role === 'admin') $('pbBtn').style.display = ''; else fetch('/app/api/playback/config').then((r) => r.json()).then((c) => { if (c.viewers) $('pbBtn').style.display = ''; }).catch(() => {});
   NVRS = (await (await api('/app/api/cameras')).json()).nvrs;
   const sel = $('nvrSel');

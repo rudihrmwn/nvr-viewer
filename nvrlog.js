@@ -103,7 +103,7 @@ function createNvrLog({ dataDir, getSettings, log, notify, fetcher = fetchLogs }
   const cfg = () => Object.assign({ enabled: true, alertCats: DEFAULT_ALERT_CATS, retainDays: 60, chZero: false }, getSettings().nvrlog);
   const chOf = (e) => (e.ch === null || e.ch === undefined ? null : e.ch + (cfg().chZero ? 1 : 0));
   const baseUrl = () => String((getSettings().telegram || {}).baseUrl || '');
-  const linkOf = (nvrId, e) => { const b = baseUrl(); if (!b) return ''; const c = chOf(e); return `${b}/playback?nvr=${nvrId}${c ? '&ch=' + c : ''}&at=${encodeURIComponent(e.time)}`; };
+  const linkOf = (nvrId, e) => { const b = baseUrl(); if (!b) return ''; const c = chOf(e); return `${b}/watch?nvr=${nvrId}${c ? '&ch=' + c : ''}&at=${encodeURIComponent(e.time)}`; };
   const nvrs = () => getSettings().nvrs.filter((x) => x.monitor !== false && (x.brand || 'dahua') === 'dahua');
   let timer = null, busy = false;
 

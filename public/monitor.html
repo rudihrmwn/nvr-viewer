@@ -40,7 +40,7 @@
   .empty { padding:30px; text-align:center; color:var(--muted); }
 </style></head><body>
 <header><h1>Pemantauan NVR</h1><span class="sp"></span>
-  <a href="/">← Kamera</a><a href="/network">Jaringan &amp; PoE</a><a href="/playback">Playback</a><a href="/report">Laporan uptime</a><a href="/nvrlog" id="logLink" style="display:none">Log &amp; alarm NVR</a><a href="/settings" id="setLink" style="display:none">Pengaturan</a></header>
+  <a href="/">← Kamera</a><a href="/network">Jaringan &amp; PoE</a><a href="/playback">Playback</a><a href="/report">Laporan uptime</a><a href="/settings" id="setLink" style="display:none">Pengaturan</a></header>
 <main>
   <div class="tabs"><button class="on" id="tabRec">Rekaman</button><button id="tabHealth">Kesehatan NVR &amp; HDD</button><button id="tabDays">Hari rekaman</button></div>
 
@@ -151,7 +151,7 @@ function legend(motion) {
 async function loadNvrs() {
   const d = await api('/app/api/monitor/nvrs');
   const sel = $('nvr'); sel.innerHTML = ''; d.nvrs.forEach((n) => sel.add(new Option(n.name, n.id)));
-  if (d.role === 'admin') { $('pollNow').style.display = ''; $('recNow').style.display = ''; $('setLink').style.display = ''; $('logLink').style.display = ''; }
+  if (d.role === 'admin') { $('pollNow').style.display = ''; $('recNow').style.display = ''; $('setLink').style.display = ''; }
   try { const s = localStorage.getItem('monnvr'); if (s && [...sel.options].some((o) => o.value === s)) sel.value = s; } catch {}
   return d;
 }

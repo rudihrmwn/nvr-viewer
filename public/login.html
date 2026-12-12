@@ -16,7 +16,7 @@ f.onsubmit = async (e) => {
     const d = await r.json();
     if (r.ok) {
       const n = new URLSearchParams(location.search).get('next');
-      location.href = n && n.startsWith('/') && !n.startsWith('//') ? n : '/';
+      location.href = n && n.startsWith('/') && !n.startsWith('//') && !n.startsWith('/\\') ? n : '/';
     } else m.textContent = d.error || 'Gagal masuk';
   } catch { m.textContent = 'Tidak bisa menghubungi server'; }
   b.disabled = false;

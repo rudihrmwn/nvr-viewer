@@ -73,7 +73,7 @@ async function load() {
     const tr = document.createElement('tr'); tr.className = 'lv' + e.lv;
     const cells = [e.time, null, e.type, e.user, e.detail, null];
     cells.forEach((v, i) => { const td = document.createElement('td'); if (i === 0) td.className = 't'; if (i === 4) td.className = 'd';
-      if (i === 5) { const a = document.createElement('a'); a.href = `/playback?nvr=${encodeURIComponent(nvrQ())}${e.ch ? '&ch=' + e.ch : ''}&at=${encodeURIComponent(e.time)}`; a.textContent = '▶ Putar' + (e.ch ? ` (ch ${e.ch})` : ''); a.title = 'Buka rekaman mulai 30 detik sebelum kejadian'; a.style.cssText = 'color:var(--accent);white-space:nowrap'; td.appendChild(a); }
+      if (i === 5) { const a = document.createElement('a'); a.href = `/watch?nvr=${encodeURIComponent(nvrQ())}${e.ch ? '&ch=' + e.ch : ''}&at=${encodeURIComponent(e.time)}`; a.textContent = '▶ Putar' + (e.ch ? ` (ch ${e.ch})` : ''); a.title = 'Putar langsung rekaman, mulai 30 detik sebelum kejadian'; a.style.cssText = 'color:var(--accent);white-space:nowrap'; td.appendChild(a); }
       else if (i === 1) { const s = document.createElement('span'); s.className = 'tag'; s.textContent = LABEL[e.cat] || e.cat; td.appendChild(s); } else td.textContent = v || ''; tr.appendChild(td); });
     tb.appendChild(tr);
   });

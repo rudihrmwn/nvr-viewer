@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="id"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rekaman - CCTV</title><link rel="stylesheet" href="/app/style.css">
+<style>
+  html, body { height:100%; margin:0; background:#000; overflow:hidden; }
+  #fr { position:fixed; inset:0; width:100%; height:100%; border:0; background:#000; }
+  #bar { position:fixed; top:0; left:0; right:0; display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:8px 12px; background:linear-gradient(#000d 60%,#0000); color:#fff; z-index:1000; font-size:13px; }
+  #bar b { font-weight:600; } #bar .sp { flex:1; }
+  #bar button, #bar a { background:#1d2433cc; color:#fff; border:1px solid #ffffff40; border-radius:8px; padding:4px 10px; font-size:12px; text-decoration:none; cursor:pointer; }
+  #bar button:hover, #bar a:hover { border-color:var(--accent); }
+  #msg { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:12px; color:#cbd5e1; font-size:14px; text-align:center; padding:20px; z-index:4; }
+  #msg select { width:min(320px,90vw); } #msg.hide { display:none; } .err { color:#f87171; }
+</style></head><body>
+<div id="bar"><span><b id="lab"></b> · <span id="tm"></span></span><span class="sp"></span>
+  <button id="b1" title="Mulai 1 menit lebih awal">⏪ 1 mnt</button><button id="b2" title="Ulangi dari awal">↺ Ulang</button><button id="b3" title="Mulai 1 menit lebih akhir">1 mnt ⏩</button><a id="full" href="/playback">Playback lengkap</a><button id="back" title="Tutup video dan kembali ke halaman sebelumnya">✕ Kembali</button></div>
+<div id="msg">Menyambung ke NVR...</div>
+<iframe id="fr" allow="autoplay; fullscreen" style="display:none" title="Rekaman"></iframe>
+<script>
+const $ = (id) => document.getElementById(id), pad = (n) => String(n).padStart(2, '0');
+const fmt = (ms) => { const d = new Date(ms); return `${d.getUTCFullYear()}-${pad(d.getUTCMonth() + 1)}-${pad(d.getUTCDate())} ${pad(d.getUTCHours())}:${pad(d.getUTCMinutes())}:${pad(d.getUTCSeconds())}`; };
+const wall = (s) => Date.parse(s.replace(' ', 'T') + 'Z');
+async function api(url, body) {
+  const r = await fetch(url, body === undefined ? {} : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  if (r.status === 401) { location.href = '/login?next=' + encodeURIComponent(location.pathname + location.search); throw new Error('login'); }
+  const d = await r.json().catch(() => ({})); d._ok = r.ok; return d;
+}
+const say = (h, err) => { const m = $('msg'); m.className = ''; m.textContent = ''; const d = document.createElement('div'); d.textContent = h; if (err) d.className = 'err'; m.appendChild(d); return m; };
+const q = new URLSearchParams(location.search), AT = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})$/.exec(q.get('at') || '');
+let NVR = null, CH = 0, START = 0, LABEL = '';
+async function play(startMs) {
+  START = startMs; const s = fmt(startMs), e = fmt(startMs + 30 * 60000);
+  say('Menyambung ke NVR...');
+  const d = await api('/app/api/playback/start', { nvr: NVR.id, ch: CH, start: s, end: e });
+  if (!d._ok) { const m = say(d.error || 'Gagal memulai playback', true); const b = document.createElement('button'); b.textContent = 'Coba lagi'; b.onclick = () => play(START); m.appendChild(b); return; }
+  $('msg').className = 'hide'; $('fr').style.display = ''; $('fr').src = '/cam.html?ui=1&src=' + encodeURIComponent(d.src) + '&t=' + Date.now();
+  $('lab').textContent = LABEL; $('tm').textContent = `${s} (jam NVR)`;
+  $('full').href = `/playback?nvr=${NVR.id}&ch=${CH}&at=${encodeURIComponent(s)}`;
+}
+async function closeVideo() {
+  try { await fetch('/app/api/playback/stop', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: '{}' }); } catch {}
+  $('fr').src = 'about:blank';
+  if (history.length > 1) return history.back();
+  window.close(); setTimeout(() => { location.href = '/'; }, 200); // tab baru dari tautan: tutup tab, atau ke beranda bila tidak boleh ditutup
+}
+$('back').onclick = closeVideo; document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeVideo(); });
+$('b1').onclick = () => play(START - 60000); $('b3').onclick = () => play(START + 60000); $('b2').onclick = () => play(START);
+window.addEventListener('pagehide', () => { try { fetch('/app/api/playback/stop', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: '{}' }); } catch {} });
+(async () => {
+  if (!AT) return say('Tautan tidak lengkap: parameter "at" (waktu kejadian) tidak ada atau salah', true);
+  const D = await api('/app/api/playback/nvrs'); if (D.error) return say(D.error, true);
+  NVR = D.nvrs.find((n) => n.id === +q.get('nvr')); if (!NVR) return say('NVR tidak ditemukan', true);
+  const pre = Math.max(0, Math.min(600, +q.get('pre') || 30)), t0 = wall(AT[1] + ' ' + AT[2]) - pre * 1000;
+  const pick = (c) => { CH = c.ch; LABEL = (D.nvrs.length > 1 ? NVR.name + ' · ' : '') + c.ch + '. ' + c.name; play(t0); };
+  const c = NVR.channels.find((x) => x.ch === +q.get('ch'));
+  if (c) return pick(c);
+  const m = say('Log ini tidak menyebut kamera. Pilih kamera untuk memutar rekaman pada ' + AT[1] + ' ' + AT[2] + ' (jam NVR):');
+  const sel = document.createElement('select'); sel.add(new Option('Pilih kamera...', ''));
+  NVR.channels.forEach((x) => sel.add(new Option(x.ch + '. ' + x.name, x.ch))); sel.onchange = () => { const v = NVR.channels.find((x) => x.ch === +sel.value); if (v) pick(v); }; m.appendChild(sel);
+})();
+</script></body></html>
