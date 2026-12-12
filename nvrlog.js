@@ -48,6 +48,11 @@ function normalize(raw) {
   return { time, type, user, detail };
 }
 
+// Nomor kanal dari teks log (format beda tiap firmware): "Channel: 3", "CH3", "camera 2"
+function extractCh(e) {
+  const m = /\b(?:channel|chn|ch|camera|cam)\b\s*[:=#_-]?\s*(\d{1,3})\b/i.exec(`${e.type} ${e.detail}`);
+  return m ? +m[1] : null;
+}
 function classify(e) {
   const t = `${e.type} ${e.detail}`.toLowerCase();
   const bad = /fail|denied|lock|wrong|invalid|error|forbid|gagal|abnormal|illegal|unauthor/.test(t);
@@ -95,7 +100,10 @@ function createNvrLog({ dataDir, getSettings, log, notify, fetcher = fetchLogs }
   const stFile = path.join(dir, 'state.json');
   let st = (() => { try { return JSON.parse(fs.readFileSync(stFile, 'utf8')); } catch { return {}; } })();
   const saveSt = () => { try { fs.writeFileSync(stFile + '.tmp', JSON.stringify(st)); fs.renameSync(stFile + '.tmp', stFile); } catch { /* abaikan */ } };
-  const cfg = () => Object.assign({ enabled: true, alertCats: DEFAULT_ALERT_CATS, retainDays: 60 }, getSettings().nvrlog);
+  const cfg = () => Object.assign({ enabled: true, alertCats: DEFAULT_ALERT_CATS, retainDays: 60, chZero: false }, getSettings().nvrlog);
+  const chOf = (e) => (e.ch === null || e.ch === undefined ? null : e.ch + (cfg().chZero ? 1 : 0));
+  const baseUrl = () => String((getSettings().telegram || {}).baseUrl || '');
+  const linkOf = (nvrId, e) => { const b = baseUrl(); if (!b) return ''; const c = chOf(e); return `${b}/playback?nvr=${nvrId}${c ? '&ch=' + c : ''}&at=${encodeURIComponent(e.time)}`; };
   const nvrs = () => getSettings().nvrs.filter((x) => x.monitor !== false && (x.brand || 'dahua') === 'dahua');
   let timer = null, busy = false;
 
@@ -114,7 +122,7 @@ function createNvrLog({ dataDir, getSettings, log, notify, fetcher = fetchLogs }
     list.forEach((raw) => {
       const ts = parseWall(raw.time); if (ts === null) return;
       const e = Object.assign({ ts }, raw), k = keyOf(e); if (seen.has(k)) return; seen.add(k);
-      Object.assign(e, classify(e), { k }); fresh.push(e);
+      Object.assign(e, classify(e), { k, ch: extractCh(e) }); fresh.push(e);
     });
     fresh.sort((a, b) => a.ts - b.ts);
     if (fresh.length) {
@@ -131,7 +139,7 @@ function createNvrLog({ dataDir, getSettings, log, notify, fetcher = fetchLogs }
       if (hot.length) {
         const esc = (x) => String(x).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
         const L = [`<b>Log NVR ${esc(nvr.name)}</b>`];
-        hot.slice(0, 10).forEach((e) => L.push(`${e.lv >= 2 ? '🔴' : '🟠'} ${esc(e.time.slice(11, 16))} [${esc(e.cat)}] ${esc(e.type)}${e.user ? ' · ' + esc(e.user) : ''}${e.detail ? ' · ' + esc(e.detail.slice(0, 120)) : ''}`));
+        hot.slice(0, 10).forEach((e) => L.push(`${e.lv >= 2 ? '🔴' : '🟠'} ${esc(e.time.slice(11, 16))} [${esc(e.cat)}] ${esc(e.type)}${e.user ? ' · ' + esc(e.user) : ''}${e.detail ? ' · ' + esc(e.detail.slice(0, 120)) : ''}${linkOf(nvr.id, e) ? ` · <a href="${esc(linkOf(nvr.id, e)).replace(/"/g, '&quot;')}">▶ Rekaman</a>` : ''}`));
         if (hot.length > 10) L.push(`… dan ${hot.length - 10} kejadian lain`);
         try { await notify(L.join('\n')); } catch (e) { log('[nvrlog] telegram gagal: ' + e.message); }
       }
@@ -170,7 +178,7 @@ function createNvrLog({ dataDir, getSettings, log, notify, fetcher = fetchLogs }
       && (!q || `${e.type} ${e.user} ${e.detail}`.toLowerCase().includes(q)));
     all.sort((a, b) => b.ts - a.ts);
     const total = all.length, counts = {}; all.forEach((e) => { counts[e.cat] = (counts[e.cat] || 0) + 1; });
-    return { total, counts, items: all.slice(0, Math.max(1, Math.min(2000, +o.limit || 300))).map(({ k, ...e }) => e) };
+    return { total, counts, items: all.slice(0, Math.max(1, Math.min(2000, +o.limit || 300))).map(({ k, ...e }) => Object.assign(e, { ch: chOf(e) })) };
   }
   const status = () => { const o = {}; Object.keys(st).forEach((id) => { o[id] = { okT: st[id].okT || 0, error: st[id].error || '', errT: st[id].errT || 0 }; }); return o; };
   async function raw(nvr) { const now = wallNow(); return fetcher(nvr, now - 86400000, now + 3600000, 100, true); }

@@ -55,9 +55,9 @@ delete settings.nvr; delete settings.names;
 settings.monitor = Object.assign({ intervalMin: 15 }, settings.monitor);
 settings.switches = Array.isArray(settings.switches) ? settings.switches : [];
 settings.cams = Array.isArray(settings.cams) ? settings.cams : []; // kamera langsung (RTSP), bukan dari NVR
-settings.nvrlog = Object.assign({ enabled: true, alertCats: ['akun', 'alarm', 'penyimpanan', 'konfigurasi'], retainDays: 60 }, settings.nvrlog);
+settings.nvrlog = Object.assign({ enabled: true, alertCats: ['akun', 'alarm', 'penyimpanan', 'konfigurasi'], retainDays: 60, chZero: false }, settings.nvrlog);
 settings.playback = Object.assign({ viewers: false, capGB: 20 }, settings.playback); // viewers: pengguna biasa boleh memutar rekaman (unduh bukti tetap khusus admin)
-settings.telegram = Object.assign({ enabled: false, token: '', chatId: '', confirm: 2, repeatMin: 0, notifyRecover: true, mute: { sources: [], types: [] } }, settings.telegram);
+settings.telegram = Object.assign({ enabled: false, token: '', chatId: '', confirm: 2, repeatMin: 0, notifyRecover: true, baseUrl: '', mute: { sources: [], types: [] } }, settings.telegram);
 if (process.env.PORT) settings.server.port = +process.env.PORT;
 let users = readJSON(FILES.users, {});
 
@@ -414,6 +414,8 @@ function cleanNetwork(b) {
   if (token && !reToken.test(token)) return { error: 'Format token bot tidak valid (contoh 123456789:AA...)' };
   if (chatId && !reChat.test(chatId)) return { error: 'Chat ID tidak valid (angka, atau @namachannel)' };
   if (enabled && (!token || !chatId)) return { error: 'Untuk mengaktifkan Telegram, isi token bot dan Chat ID' };
+  const baseUrl = t.baseUrl === undefined ? (old.baseUrl || '') : String(t.baseUrl).trim().replace(/\/+$/, '');
+  if (baseUrl && !/^https?:\/\/[A-Za-z0-9.-]+(:\d{1,5})?$/.test(baseUrl)) return { error: 'Alamat aplikasi tidak valid (contoh: http://192.168.1.10:8080, tanpa folder di belakangnya)' };
   const confirm = [1, 2, 3].includes(+t.confirm) ? +t.confirm : 2;
   const repeatMin = [0, 60, 240, 720, 1440].includes(+t.repeatMin) ? +t.repeatMin : 0;
   const known = new Set(['cam'].concat(settings.nvrs.map((x) => 'nvr:' + x.id), out.map((x) => 'sw:' + x.id)));
@@ -425,7 +427,7 @@ function cleanNetwork(b) {
     if (!known.has(k) || !Array.isArray(v)) return; const ok = KIND_TYPES[k.split(':')[0]] || [];
     const list = [...new Set(v.map(String).filter((x) => ok.includes(x)))]; if (list.length) mute.items[k] = list;
   });
-  return { switches: out, telegram: { enabled, token, chatId, confirm, repeatMin, notifyRecover: t.notifyRecover !== false, mute } };
+  return { switches: out, telegram: { enabled, token, chatId, confirm, repeatMin, notifyRecover: t.notifyRecover !== false, mute, baseUrl } };
 }
 
 // ---------- ambil nama kamera dari NVR (HTTP API Dahua / Hikvision) ----------
@@ -627,7 +629,7 @@ async function handler(req, res) {
               const b = await readBody(req), cats = Array.isArray(b.alertCats) ? b.alertCats.filter((c) => LOG_CATS.includes(c)) : DEFAULT_ALERT_CATS;
               const days = Math.round(+b.retainDays);
               if (!(days >= 7 && days <= 365)) return sendJSON(res, 400, { error: 'Lama simpan harus 7 sampai 365 hari' });
-              settings.nvrlog = { enabled: b.enabled !== false, alertCats: cats, retainDays: days };
+              settings.nvrlog = { enabled: b.enabled !== false, alertCats: cats, retainDays: days, chZero: !!b.chZero };
               writeJSON(FILES.settings, settings); try { fs.chmodSync(FILES.settings, 0o600); } catch {}
               log(`[app] pengaturan log NVR diubah oleh ${s.user}`);
               return sendJSON(res, 200, { ok: true });
@@ -794,7 +796,7 @@ async function handler(req, res) {
       if (p === '/app/api/network/config' && req.method === 'GET') {
         return sendJSON(res, 200, {
           switches: settings.switches.map(({ community, ...v }) => Object.assign(v, { hasCommunity: !!community })),
-          telegram: { enabled: settings.telegram.enabled, chatId: settings.telegram.chatId, hasToken: !!settings.telegram.token, confirm: settings.telegram.confirm, repeatMin: settings.telegram.repeatMin, notifyRecover: settings.telegram.notifyRecover, mute: settings.telegram.mute || { sources: [], types: [] } },
+          telegram: { enabled: settings.telegram.enabled, chatId: settings.telegram.chatId, hasToken: !!settings.telegram.token, confirm: settings.telegram.confirm, repeatMin: settings.telegram.repeatMin, notifyRecover: settings.telegram.notifyRecover, baseUrl: settings.telegram.baseUrl || '', mute: settings.telegram.mute || { sources: [], types: [] } },
           nvrs: settings.nvrs.map((v) => ({ id: v.id, name: v.name, channels: v.channels, names: v.names })),
         });
       }

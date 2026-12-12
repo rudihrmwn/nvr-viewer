@@ -30,10 +30,11 @@
   </div>
   <div class="chips" id="chips"></div>
   <div class="note" id="info"></div>
-  <table><thead><tr><th>Waktu NVR</th><th>Kategori</th><th>Jenis</th><th>Pengguna</th><th>Detail</th></tr></thead><tbody id="rows"></tbody></table>
+  <table><thead><tr><th>Waktu NVR</th><th>Kategori</th><th>Jenis</th><th>Pengguna</th><th>Detail</th><th>Rekaman</th></tr></thead><tbody id="rows"></tbody></table>
 
   <details id="set"><summary>Pengaturan alert dan penyimpanan</summary>
-    <div class="cats"><label><input type="checkbox" id="sEn"> Baca log NVR tiap 5 menit</label></div>
+    <div class="cats"><label><input type="checkbox" id="sEn"> Baca log NVR tiap 5 menit</label><label><input type="checkbox" id="sZero"> Nomor kanal di log NVR dimulai dari 0 (tambah 1 untuk tautan rekaman)</label></div>
+    <div class="note">Tautan "Rekaman" di pesan Telegram butuh <b>Alamat aplikasi</b> (Pengaturan → Jaringan &amp; Telegram). Kanal diambil dari teks log; bila log tidak menyebut kanal, tautan membuka playback pada jam kejadian dan Anda memilih kamera sendiri.</div>
     <div class="note">Kirim ke Telegram bila ada kejadian baru bertingkat <b>perhatian/serius</b> pada kategori:</div>
     <div class="cats" id="sCats"></div>
     <div class="bar"><div style="min-width:0;width:140px"><label for="sDays">Simpan (hari)</label><input type="number" id="sDays" min="7" max="365"></div><div style="min-width:0"><button id="sSave">Simpan pengaturan</button></div></div>
@@ -70,9 +71,10 @@ async function load() {
   const tb = $('rows'); tb.innerHTML = ''; LAST = d.items || [];
   LAST.forEach((e) => {
     const tr = document.createElement('tr'); tr.className = 'lv' + e.lv;
-    const cells = [e.time, null, e.type, e.user, e.detail];
+    const cells = [e.time, null, e.type, e.user, e.detail, null];
     cells.forEach((v, i) => { const td = document.createElement('td'); if (i === 0) td.className = 't'; if (i === 4) td.className = 'd';
-      if (i === 1) { const s = document.createElement('span'); s.className = 'tag'; s.textContent = LABEL[e.cat] || e.cat; td.appendChild(s); } else td.textContent = v || ''; tr.appendChild(td); });
+      if (i === 5) { const a = document.createElement('a'); a.href = `/playback?nvr=${encodeURIComponent(nvrQ())}${e.ch ? '&ch=' + e.ch : ''}&at=${encodeURIComponent(e.time)}`; a.textContent = '▶ Putar' + (e.ch ? ` (ch ${e.ch})` : ''); a.title = 'Buka rekaman mulai 30 detik sebelum kejadian'; a.style.cssText = 'color:var(--accent);white-space:nowrap'; td.appendChild(a); }
+      else if (i === 1) { const s = document.createElement('span'); s.className = 'tag'; s.textContent = LABEL[e.cat] || e.cat; td.appendChild(s); } else td.textContent = v || ''; tr.appendChild(td); });
     tb.appendChild(tr);
   });
   const st = (d.status || {})[nvrQ()] || {};
@@ -99,12 +101,12 @@ $('rawBtn').onclick = async () => {
   const pre = $('raw'); pre.style.display = ''; pre.textContent = d.error ? 'Gagal: ' + d.error : (d.raw || '(jawaban kosong)');
 };
 async function loadSet() {
-  const d = await api('/app/api/nvrlog/settings'); $('sEn').checked = d.enabled !== false; $('sDays').value = d.retainDays || 60;
+  const d = await api('/app/api/nvrlog/settings'); $('sEn').checked = d.enabled !== false; $('sZero').checked = !!d.chZero; $('sDays').value = d.retainDays || 60;
   const box = $('sCats'); box.innerHTML = '';
   (d.cats || []).forEach((c) => { const l = document.createElement('label'), i = document.createElement('input'); i.type = 'checkbox'; i.value = c; i.checked = (d.alertCats || []).includes(c); l.append(i, document.createTextNode(LABEL[c] || c)); box.appendChild(l); });
 }
 $('sSave').onclick = async () => {
-  const d = await api('/app/api/nvrlog/settings', { enabled: $('sEn').checked, retainDays: +$('sDays').value, alertCats: [...$('sCats').querySelectorAll('input:checked')].map((i) => i.value) });
+  const d = await api('/app/api/nvrlog/settings', { enabled: $('sEn').checked, chZero: $('sZero').checked, retainDays: +$('sDays').value, alertCats: [...$('sCats').querySelectorAll('input:checked')].map((i) => i.value) });
   $('sMsg').className = 'note' + (d._ok ? '' : ' err'); $('sMsg').textContent = d._ok ? 'Tersimpan.' : (d.error || 'Gagal menyimpan');
 };
 const t = new Date(); $('to').value = ymd(t); $('from').value = ymd(new Date(t.getTime() - 2 * 86400000));

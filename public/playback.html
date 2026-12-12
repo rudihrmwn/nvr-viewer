@@ -71,6 +71,16 @@ async function init() {
   $('nvr').innerHTML = ''; D.nvrs.forEach((n) => { const o = document.createElement('option'); o.value = n.id; o.textContent = n.name; $('nvr').appendChild(o); });
   $('nvr').onchange = fillCh; fillCh(); $('date').value = ymd(new Date());
   try { const q = JSON.parse(localStorage.getItem('pbsel') || 'null'); if (q && D.nvrs.some((n) => n.id === q.nvr)) { $('nvr').value = q.nvr; fillCh(); $('ch').value = q.ch; } } catch {}
+  // Tautan dari alarm/log: /playback?nvr=ID&ch=N&at=YYYY-MM-DD HH:MM:SS  (putar mulai 30 dtk sebelum kejadian)
+  const u = new URLSearchParams(location.search), at = /^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})$/.exec(u.get('at') || '');
+  if (at) {
+    const nv = D.nvrs.find((n) => n.id === +u.get('nvr')); if (nv) { $('nvr').value = nv.id; fillCh(); }
+    const ch = +u.get('ch'); if (ch && [...$('ch').options].some((o) => +o.value === ch)) $('ch').value = ch;
+    $('date').value = at[1]; const t0 = new Date(Date.parse(at[1] + 'T' + at[2] + 'Z') - 30000), z = (n) => pad(n);
+    $('at').value = `${z(t0.getUTCHours())}:${z(t0.getUTCMinutes())}:${z(t0.getUTCSeconds())}`;
+    $('now').textContent = `Dari tautan alarm: kejadian ${at[1]} ${at[2]} (jam NVR)` + (ch ? '' : '. Pilih kamera lalu klik "Putar dari jam ini"');
+    await search(); if (ch && [...$('ch').options].some((o) => +o.value === ch)) $('playAt').click();
+  }
 }
 function fillCh() {
   const n = D.nvrs.find((x) => x.id === +$('nvr').value); $('ch').innerHTML = '';

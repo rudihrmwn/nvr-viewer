@@ -67,6 +67,7 @@
   <div class="row" style="margin-top:10px">
     <div><label>Token bot</label><input id="tgToken" type="password" autocomplete="new-password" placeholder="123456789:AA..."></div>
     <div><label>Chat ID</label><input id="tgChat" autocomplete="off" placeholder="mis. 123456789 atau -100123..."></div>
+    <div><label>Alamat aplikasi (untuk tautan "Rekaman")</label><input id="tgBase" autocomplete="off" placeholder="mis. http://192.168.1.10:8080"></div>
     <div><label>Konfirmasi sebelum kirim</label><select id="tgConf"><option value="1">1 kali pengecekan</option><option value="2">2 kali berturut-turut</option><option value="3">3 kali berturut-turut</option></select></div>
     <div><label>Ingatkan lagi bila belum pulih</label><select id="tgRep"><option value="0">Tidak</option><option value="60">tiap 1 jam</option><option value="240">tiap 4 jam</option><option value="720">tiap 12 jam</option><option value="1440">tiap 24 jam</option></select></div>
   </div>
@@ -335,7 +336,7 @@ function drawMatrix(mu) {
 async function loadNet() {
   NCFG = await api('/app/api/network/config'); $('sws').textContent = '';
   NCFG.switches.forEach(addSwCard);
-  const t = NCFG.telegram; $('tgOn').checked = !!t.enabled; $('tgChat').value = t.chatId || ''; $('tgConf').value = String(t.confirm); $('tgRep').value = String(t.repeatMin); $('tgRec').checked = t.notifyRecover !== false;
+  const t = NCFG.telegram; $('tgOn').checked = !!t.enabled; $('tgChat').value = t.chatId || ''; $('tgBase').value = t.baseUrl || ''; $('tgConf').value = String(t.confirm); $('tgRep').value = String(t.repeatMin); $('tgRec').checked = t.notifyRecover !== false;
   drawMatrix(t.mute);
   $('tgToken').placeholder = t.hasToken ? '(tersimpan, kosongkan bila tidak diubah)' : '123456789:AA...';
 }
@@ -355,7 +356,7 @@ $('tgTest').onclick = async () => {
 };
 $('saveNet').onclick = async () => {
   const sws = [...document.querySelectorAll('#sws .nvr')].map((c) => { const f = c._f; return { id: c._id, name: f.name.value, host: f.host.value, port: f.port.value, community: f.community.value, version: f.version.value, poeOffset: f.poeOffset.value, monitor: f.monitor.checked, ports: c._map }; });
-  const d = await api('/app/api/network/config', { switches: sws, telegram: { enabled: $('tgOn').checked, token: $('tgToken').value.trim(), chatId: $('tgChat').value.trim(), confirm: $('tgConf').value, repeatMin: $('tgRep').value, notifyRecover: $('tgRec').checked, mute: { sources: [], types: [], items: unchecked() } } });
+  const d = await api('/app/api/network/config', { switches: sws, telegram: { enabled: $('tgOn').checked, token: $('tgToken').value.trim(), chatId: $('tgChat').value.trim(), baseUrl: $('tgBase').value.trim(), confirm: $('tgConf').value, repeatMin: $('tgRep').value, notifyRecover: $('tgRec').checked, mute: { sources: [], types: [], items: unchecked() } } });
   if (!d._ok) return say($('nm'), d.error || 'Gagal menyimpan', false);
   say($('nm'), 'Tersimpan. Data switch pertama muncul di halaman Jaringan setelah pengecekan berikutnya.', true); $('tgToken').value = ''; await loadNet();
 };
